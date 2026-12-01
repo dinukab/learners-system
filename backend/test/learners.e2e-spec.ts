@@ -2,6 +2,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { cookieFrom, createTestApp, hasTestDb, signIn, type FakeMail } from './helpers';
 
+// Several round trips to the remote test database per test.
+vi.setConfig({ testTimeout: 120_000 });
+
 /** A valid, unique-per-run new-format NIC (born 9 Apr 2000). */
 function randomNic() {
   return `2000100${String(Math.floor(Math.random() * 100_000)).padStart(5, '0')}`;

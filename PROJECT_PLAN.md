@@ -380,6 +380,20 @@ Each phase ends with a **demo**, green CI, and its **exit criteria** met. Order 
 ### Phase 5: Finance & examinations
 **Duration:** 2 weeks · **Goal:** accurate, auditable money records and exam tracking (workflows 6.4, 6.5).
 
+> **Status (2 Dec 2026): built.**
+> - **Client answers:** payments by cash and bank transfer/deposit only; packages and fees aren't decided, so staff type each fee per learner; track the DMT written exam, the DMT trial and the school's mock tests.
+> - **Finance:** fees (charges), payments, refunds and voids.
+>   - Receipts are numbered `R2026/00001`, restarting each year; numbering is atomic under concurrency.
+>   - Each payment form carries an idempotency key, so a double-submit records one payment. A second payment with the same amount and method within 10 minutes asks for confirmation.
+>   - Bank transfers need a reference. Refunds and voids are separate adjustment rows, the payment row is never changed, and a payment can be voided only once (enforced in the database).
+>   - The balance is always computed. A printable receipt shows the amount in words.
+>   - Screens: money received (cash vs bank totals per day or month) and balances due.
+> - **Exams:** attempt numbers per exam type and class; the database enforces unique attempt numbers. A second booking is blocked once an exam is passed or one is already scheduled, and results can't be recorded before the exam date.
+>   - Readiness checklist: written exam passed, driving lessons, online courses finished, latest mock test, trial passed.
+>   - After the last trial is passed, staff are offered "mark learner completed".
+> - **Privacy:** finance entries in a learner's history are hidden from staff without `payment.read`. Learners see only their own payments, without staff notes.
+> - **Deferred:** a fee list or packages (waiting for the client), instalment plans and allocating payments to specific fees, and server-rendered PDF receipts (the browser prints the receipt instead).
+
 **Backend – Finance**
 - Charges: registration fee, package fee (auto-created on package assignment), other approved charges; due dates/instalment plan.
 - Payments: amount, method (cash, bank transfer, card terminal, cheque), date, reference, recorded_by; full/partial/instalment; allocation to charges; **transaction + idempotency key**; duplicate warning (same learner, amount and method within N minutes requires confirmation).

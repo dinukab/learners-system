@@ -16,6 +16,8 @@ export interface ErrorBody {
   error: string;
   message: string;
   details?: string[];
+  /** Machine-readable reason, for errors the client handles specially. */
+  code?: string;
   requestId?: string;
 }
 
@@ -48,11 +50,13 @@ export class HttpErrorFilter implements ExceptionFilter {
           : ((response as { message?: string | string[] }).message ??
             exception.message);
       const messages = [raw].flat().map(String);
+      const code = typeof response === 'object' ? (response as { code?: unknown }).code : undefined;
       return {
         statusCode: status,
         error: reasonPhrase(status),
         message: messages.length > 1 ? 'Validation failed' : messages[0],
         ...(messages.length > 1 || status === 400 ? { details: messages } : {}),
+        ...(typeof code === 'string' ? { code } : {}),
       };
     }
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {

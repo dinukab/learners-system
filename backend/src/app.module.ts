@@ -14,6 +14,8 @@ import { UsersModule } from './users/users.module';
 import { LearnersModule } from './learners/learners.module';
 import { SchedulingModule } from './scheduling/scheduling.module';
 import { LearningModule } from './learning/learning.module';
+import { FinanceModule } from './finance/finance.module';
+import { ExamsModule } from './exams/exams.module';
 import { SchoolsModule } from './schools/schools.module';
 import { HealthModule } from './health/health.module';
 
@@ -67,6 +69,8 @@ import { HealthModule } from './health/health.module';
     LearnersModule,
     SchedulingModule,
     LearningModule,
+    FinanceModule,
+    ExamsModule,
     SchoolsModule,
     HealthModule,
   ],

@@ -41,6 +41,9 @@ model School {
   vehicles    Vehicle[]
   bookings    Booking[]
   courses     Course[]
+  charges     Charge[]
+  payments    Payment[]
+  exams       Exam[]
 
   @@map("schools")
 }
@@ -89,20 +92,22 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  school        School       @relation(fields: [schoolId], references: [id])
-  branch        Branch?      @relation(fields: [branchId], references: [id])
-  createdBy     User?        @relation("UserCreatedBy", fields: [createdById], references: [id])
-  created       User[]       @relation("UserCreatedBy")
-  roles         UserRole[]   @relation("UserRoles")
-  rolesGiven    UserRole[]   @relation("UserRoleAssignedBy")
-  sessions      Session[]
-  emailTokens   EmailToken[]
-  invitations   Invitation[] @relation("InvitationUser")
-  invitesSent   Invitation[] @relation("InvitationCreatedBy")
-  auditLogs     AuditLog[]
-  learner       Learner?     @relation("LearnerAccount")
-  learnersAdded Learner[]    @relation("LearnerCreatedBy")
-  instructor    Instructor?
+  school           School              @relation(fields: [schoolId], references: [id])
+  branch           Branch?             @relation(fields: [branchId], references: [id])
+  createdBy        User?               @relation("UserCreatedBy", fields: [createdById], references: [id])
+  created          User[]              @relation("UserCreatedBy")
+  roles            UserRole[]          @relation("UserRoles")
+  rolesGiven       UserRole[]          @relation("UserRoleAssignedBy")
+  sessions         Session[]
+  emailTokens      EmailToken[]
+  invitations      Invitation[]        @relation("InvitationUser")
+  invitesSent      Invitation[]        @relation("InvitationCreatedBy")
+  auditLogs        AuditLog[]
+  learner          Learner?            @relation("LearnerAccount")
+  learnersAdded    Learner[]           @relation("LearnerCreatedBy")
+  instructor       Instructor?
+  paymentsReceived Payment[]           @relation("PaymentReceivedBy")
+  adjustmentsMade  PaymentAdjustment[] @relation("AdjustmentCreatedBy")
 
   @@index([schoolId, status])
   @@map("users")
@@ -270,6 +275,7 @@ model VehicleClass {
   vehicles    Vehicle[]
   bookings    Booking[]
   courses     CourseVehicleClass[]
+  exams       Exam[]
 
   @@map("vehicle_classes")
 }
@@ -321,6 +327,9 @@ model Learner {
   vehicleClasses LearnerVehicleClass[]
   bookings       Booking[]
   lessonProgress LessonProgress[]
+  charges        Charge[]
+  payments       Payment[]
+  exams          Exam[]
 
   @@unique([schoolId, registrationNo])
   @@unique([schoolId, registrationYear, registrationSeq])
@@ -629,4 +638,154 @@ model LessonProgress {
   @@id([learnerId, lessonId])
   @@index([lessonId])
   @@map("lesson_progress")
+}
+
+// ─── Finance (Phase 5) ───────────────────────────────────────────────────────
+// Money is stored in cents (LKR × 100). Payments are never edited or deleted:
+// mistakes and refunds are separate adjustment rows. A learner's balance is
+// always computed: charges − payments + adjustments.
+
+/// Something the learner owes (course fee, exam fee…). Typed in per learner until packages exist.
+model Charge {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  schoolId    String    @map("school_id") @db.Uuid
+  learnerId   String    @map("learner_id") @db.Uuid
+  description String
+  amountCents Int       @map("amount_cents")
+  chargedOn   DateTime  @map("charged_on") @db.Date
+  dueOn       DateTime? @map("due_on") @db.Date
+  notes       String?
+  createdById String?   @map("created_by_id") @db.Uuid
+  /// Set when entered by mistake; the row is kept.
+  voidedAt    DateTime? @map("voided_at") @db.Timestamptz(3)
+  voidedById  String?   @map("voided_by_id") @db.Uuid
+  voidReason  String?   @map("void_reason")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  learner Learner @relation(fields: [learnerId], references: [id])
+
+  @@index([schoolId, learnerId])
+  @@map("charges")
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+}
+
+model Payment {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  schoolId       String        @map("school_id") @db.Uuid
+  learnerId      String        @map("learner_id") @db.Uuid
+  /// e.g. "R2026/00001": receipt year + sequence, restarting each year.
+  receiptNo      String        @map("receipt_no")
+  receiptYear    Int           @map("receipt_year")
+  receiptSeq     Int           @map("receipt_seq")
+  amountCents    Int           @map("amount_cents")
+  method         PaymentMethod
+  paidOn         DateTime      @map("paid_on") @db.Date
+  /// Bank reference / slip number for transfers and deposits.
+  reference      String?
+  notes          String?
+  receivedById   String?       @map("received_by_id") @db.Uuid
+  /// Sent by the browser so a double-click or retry records one payment.
+  idempotencyKey String        @map("idempotency_key")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school      School              @relation(fields: [schoolId], references: [id])
+  learner     Learner             @relation(fields: [learnerId], references: [id])
+  receivedBy  User?               @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  adjustments PaymentAdjustment[]
+
+  @@unique([schoolId, receiptNo])
+  @@unique([schoolId, receiptYear, receiptSeq])
+  @@unique([schoolId, idempotencyKey])
+  @@index([schoolId, paidOn])
+  @@index([learnerId])
+  @@map("payments")
+}
+
+enum AdjustmentType {
+  /// Recorded by mistake: cancels the whole payment.
+  VOID
+  /// Money given back to the learner.
+  REFUND
+}
+
+model PaymentAdjustment {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  paymentId   String         @map("payment_id") @db.Uuid
+  type        AdjustmentType
+  amountCents Int            @map("amount_cents")
+  method      PaymentMethod?
+  adjustedOn  DateTime       @map("adjusted_on") @db.Date
+  reason      String
+  createdById String?        @map("created_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  payment   Payment @relation(fields: [paymentId], references: [id])
+  createdBy User?   @relation("AdjustmentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([paymentId])
+  @@map("payment_adjustments")
+}
+
+model ReceiptCounter {
+  schoolId String @map("school_id") @db.Uuid
+  year     Int
+  lastSeq  Int    @map("last_seq")
+
+  @@id([schoolId, year])
+  @@map("receipt_counters")
+}
+
+// ─── Examinations (Phase 5) ──────────────────────────────────────────────────
+
+enum ExamType {
+  /// DMT written (theory) exam.
+  WRITTEN
+  /// DMT trial: the official driving test.
+  PRACTICAL
+  /// The school's own practice test.
+  MOCK
+}
+
+enum ExamResult {
+  SCHEDULED
+  PASSED
+  FAILED
+  ABSENT
+}
+
+model Exam {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  schoolId           String     @map("school_id") @db.Uuid
+  learnerId          String     @map("learner_id") @db.Uuid
+  type               ExamType
+  /// Practical exams are per vehicle class; written exams may leave it empty.
+  vehicleClassId     String?    @map("vehicle_class_id") @db.Uuid
+  examDate           DateTime   @map("exam_date") @db.Date
+  /// Minutes from midnight, school time.
+  startMinute        Int?       @map("start_minute")
+  venue              String?
+  /// 1 for the first try of this type (and class), 2 for the next…
+  attemptNo          Int        @map("attempt_no")
+  result             ExamResult @default(SCHEDULED)
+  score              Int?
+  scoreOutOf         Int?       @map("score_out_of")
+  notes              String?
+  createdById        String?    @map("created_by_id") @db.Uuid
+  resultRecordedAt   DateTime?  @map("result_recorded_at") @db.Timestamptz(3)
+  resultRecordedById String?    @map("result_recorded_by_id") @db.Uuid
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School        @relation(fields: [schoolId], references: [id])
+  learner      Learner       @relation(fields: [learnerId], references: [id])
+  vehicleClass VehicleClass? @relation(fields: [vehicleClassId], references: [id])
+
+  @@index([schoolId, examDate])
+  @@index([learnerId, type])
+  @@map("exams")
 }

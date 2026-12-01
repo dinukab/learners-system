@@ -435,8 +435,15 @@ export class LearnersService {
   /** Audit entries about this learner, newest first. */
   async timeline(id: string) {
     await this.findInSchool(id);
+    const viewer = this.auth.requireUser();
+    // Money entries only for staff who may see payments.
+    const seesFinance = viewer.isSuperAdmin || viewer.permissions.includes('payment.read');
     const entries = await this.prisma.auditLog.findMany({
-      where: { entityType: 'learner', entityId: id },
+      where: {
+        entityType: 'learner',
+        entityId: id,
+        ...(seesFinance ? {} : { NOT: { action: { startsWith: 'finance.' } } }),
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: { actor: { select: { id: true, firstName: true, lastName: true } } },
