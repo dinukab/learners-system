@@ -1,22 +1,72 @@
 import { Module } from '@nestjs/common';
-import { createObserveModule } from '@nestjs/observe';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
-
-export const { ObserveModule, ObserveInstrument } = createObserveModule();
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
+import { ObserveModule } from './observe';
+import { validateEnv, type Env } from './config/env';
+import { PrismaModule } from './prisma/prisma.module';
+import { MailModule } from './mail/mail.module';
+import { AuditModule } from './audit/audit.module';
+import { RateLimitModule } from './rate-limit.module';
+import { AuthModule } from './auth/auth.module';
+import { RbacModule } from './rbac/rbac.module';
+import { UsersModule } from './users/users.module';
+import { LearnersModule } from './learners/learners.module';
+import { SchedulingModule } from './scheduling/scheduling.module';
+import { SchoolsModule } from './schools/schools.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
-    // Distributed tracing, auto-correlated logs, request/job metrics, error
-    // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
-    // then run `npx @nestjs/observe link` to write your key pair into .env.
+    // Traces, errors and metrics (NestJS Observe); sends nothing until linked.
     ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
+      enabled:
+        process.env.NODE_ENV === 'production' && !!process.env.OBSERVE_APP_KEY,
+      appKey: process.env.OBSERVE_APP_KEY ?? '',
+      appSecret: process.env.OBSERVE_APP_SECRET ?? '',
       serviceId: 'api',
+      http: {
+        ignore: ['/health', '/ready'],
+        getUserId: (req: { user?: { id: string } }) =>
+          String(req.user?.id ?? 'anonymous'),
+      },
     }),
+    ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
+    PrismaModule,
+    MailModule,
+    // Order matters: authentication's guard sets the user, then authorization
+    // and the rate limiter read it.
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => {
+        const frontend = new URL(config.get('FRONTEND_URL', { infer: true }));
+        return {
+          session: {
+            absoluteTtl: config.get('SESSION_ABSOLUTE_TTL', { infer: true }),
+            idleTtl: config.get('SESSION_IDLE_TTL', { infer: true }),
+            trustedOrigins: [frontend.origin],
+            metadata: (req) => ({
+              userAgent: String(req.headers['user-agent'] ?? '').slice(0, 300),
+              ip: req.ip,
+            }),
+          },
+          passwordReset: {
+            url: `${frontend.origin}/auth/reset-password`,
+            ttl: '1h',
+          },
+        };
+      },
+    }),
+    AuthorizationModule.forRoot(),
+    RateLimitModule,
+    AuditModule,
+    AuthModule,
+    RbacModule,
+    UsersModule,
+    LearnersModule,
+    SchedulingModule,
+    SchoolsModule,
+    HealthModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}

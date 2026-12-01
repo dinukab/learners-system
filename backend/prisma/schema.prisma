@@ -1,13 +1,539 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Driving School Management & LMS: database schema.
+// Phase 1 (Foundations): schools, users, roles/permissions, sessions,
+// email tokens (password reset), invitations and the audit log.
+// Conventions: UUID v7 keys, timestamptz in UTC, snake_case tables/columns.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+// ─── Tenancy ────────────────────────────────────────────────────────────────
+
+model School {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  name          String
+  code          String   @unique
+  email         String?
+  phone         String?
+  address       String?
+  timezone      String   @default("Asia/Colombo")
+  currency      String   @default("LKR") @db.Char(3)
+  /// Scheduling defaults (Phase 3): lesson length and opening hours (minutes from midnight, school time).
+  lessonMinutes Int      @default(30) @map("lesson_minutes")
+  openMinute    Int      @default(480) @map("open_minute")
+  closeMinute   Int      @default(1020) @map("close_minute")
+  /// 0 = Sunday … 6 = Saturday.
+  openDays      Int[]    @default([1, 2, 3, 4, 5, 6]) @map("open_days")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branches    Branch[]
+  users       User[]
+  auditLogs   AuditLog[]
+  learners    Learner[]
+  instructors Instructor[]
+  vehicles    Vehicle[]
+  bookings    Booking[]
+
+  @@map("schools")
+}
+
+model Branch {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  name      String
+  address   String?
+  phone     String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school School @relation(fields: [schoolId], references: [id])
+  users  User[]
+
+  @@unique([schoolId, name])
+  @@map("branches")
+}
+
+// ─── Identity & access ──────────────────────────────────────────────────────
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+model User {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  schoolId     String     @map("school_id") @db.Uuid
+  branchId     String?    @map("branch_id") @db.Uuid
+  /// Always stored trimmed and lower-cased.
+  email        String     @unique
+  /// Null until the user accepts their invitation.
+  passwordHash String?    @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  phone        String?
+  status       UserStatus @default(INVITED)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  lastLoginIp  String?    @map("last_login_ip")
+  createdById  String?    @map("created_by_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school        School       @relation(fields: [schoolId], references: [id])
+  branch        Branch?      @relation(fields: [branchId], references: [id])
+  createdBy     User?        @relation("UserCreatedBy", fields: [createdById], references: [id])
+  created       User[]       @relation("UserCreatedBy")
+  roles         UserRole[]   @relation("UserRoles")
+  rolesGiven    UserRole[]   @relation("UserRoleAssignedBy")
+  sessions      Session[]
+  emailTokens   EmailToken[]
+  invitations   Invitation[] @relation("InvitationUser")
+  invitesSent   Invitation[] @relation("InvitationCreatedBy")
+  auditLogs     AuditLog[]
+  learner       Learner?     @relation("LearnerAccount")
+  learnersAdded Learner[]    @relation("LearnerCreatedBy")
+  instructor    Instructor?
+
+  @@index([schoolId, status])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Stable identifier used in code, e.g. "school_admin".
+  key         String   @unique
+  name        String
+  description String?
+  /// System roles are seeded and cannot be deleted or renamed.
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(uuid(7)) @db.Uuid
+  /// e.g. "learner.read", "course.publish".
+  key         String @unique
+  group       String
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  userId       String   @map("user_id") @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  assignedById String?  @map("assigned_by_id") @db.Uuid
+  assignedAt   DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  user       User  @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role       Role  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedBy User? @relation("UserRoleAssignedBy", fields: [assignedById], references: [id])
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+/// Browser sessions (@nestjs/authentication SessionStore). `id` is the
+/// SHA-256 of the cookie token; the token itself is never stored.
+model Session {
+  id           String   @id
+  userId       String   @map("user_id") @db.Uuid
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime @map("last_active_at") @db.Timestamptz(3)
+  mfa          String?
+  metadata     Json?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Password reset / email verification tokens (@nestjs/authentication
+/// EmailTokenStore). `id` is the SHA-256 of the mailed token.
+model EmailToken {
+  id          String   @id
+  purpose     String
+  userId      String   @map("user_id") @db.Uuid
+  email       String
+  fingerprint String?
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@map("email_tokens")
+}
+
+/// Account invitations: the invitee sets their own password (FR-USER-02).
+model Invitation {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// SHA-256 of the invitation token; the token itself only exists in the email.
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      User  @relation("InvitationUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("InvitationCreatedBy", fields: [createdById], references: [id])
+
+  @@index([userId])
+  @@map("invitations")
+}
+
+// ─── Audit ──────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  schoolId   String?  @map("school_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  /// e.g. "user.invited", "user.roles_changed", "auth.login".
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  before     Json?
+  after      Json?
+  ip         String?
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school School? @relation(fields: [schoolId], references: [id])
+  actor  User?   @relation(fields: [actorId], references: [id])
+
+  @@index([schoolId, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@map("audit_logs")
+}
+
+// ─── Learners (Phase 2) ─────────────────────────────────────────────────────
+// Fields follow the school's paper registration form.
+
+enum LearnerStatus {
+  LEAD
+  REGISTERED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  WITHDRAWN
+}
+
+/// Sri Lankan driving licence classes (A1, A, B1, B, C1, …). Seeded.
+model VehicleClass {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  code        String  @unique
+  name        String
+  description String?
+  sortOrder   Int     @default(0) @map("sort_order")
+  isActive    Boolean @default(true) @map("is_active")
+
+  learners    LearnerVehicleClass[]
+  instructors InstructorVehicleClass[]
+  vehicles    Vehicle[]
+  bookings    Booking[]
+
+  @@map("vehicle_classes")
+}
+
+model Learner {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  schoolId         String        @map("school_id") @db.Uuid
+  /// e.g. "2026/0001": registration year + sequence, restarting each year.
+  registrationNo   String        @map("registration_no")
+  registrationYear Int           @map("registration_year")
+  registrationSeq  Int           @map("registration_seq")
+  /// Number from the old paper registration book, if any.
+  paperRegNo       String?       @map("paper_reg_no")
+  /// Date written on the form.
+  registeredOn     DateTime      @map("registered_on") @db.Date
+  status           LearnerStatus @default(REGISTERED)
+
+  fullName           String   @map("full_name")
+  nameWithInitials   String   @map("name_with_initials")
+  personalAddress    String   @map("personal_address")
+  officeAddress      String?  @map("office_address")
+  telephone          String?
+  mobile             String?
+  /// Optional; learners with an email can get a portal account.
+  email              String?
+  /// Sensitive (learner.read_sensitive). Stored upper-case without spaces.
+  nic                String?
+  birthCertificateNo String?  @map("birth_certificate_no")
+  drivingLicenceNo   String?  @map("driving_licence_no")
+  dateOfBirth        DateTime @map("date_of_birth") @db.Date
+  heightCm           Int?     @map("height_cm")
+  nationality        String?
+  district           String
+  dsOffice           String?  @map("ds_office")
+  olQualification    String?  @map("ol_qualification")
+  alQualification    String?  @map("al_qualification")
+  occupation         String?
+  notes              String?
+
+  /// Portal account (learner role), when one has been created.
+  userId      String?  @unique @map("user_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School                @relation(fields: [schoolId], references: [id])
+  user           User?                 @relation("LearnerAccount", fields: [userId], references: [id])
+  createdBy      User?                 @relation("LearnerCreatedBy", fields: [createdById], references: [id])
+  vehicleClasses LearnerVehicleClass[]
+  bookings       Booking[]
+
+  @@unique([schoolId, registrationNo])
+  @@unique([schoolId, registrationYear, registrationSeq])
+  @@unique([schoolId, nic])
+  @@unique([schoolId, email])
+  @@index([schoolId, status])
+  @@index([schoolId, mobile])
+  @@index([schoolId, dateOfBirth])
+  @@map("learners")
+}
+
+model LearnerVehicleClass {
+  learnerId      String @map("learner_id") @db.Uuid
+  vehicleClassId String @map("vehicle_class_id") @db.Uuid
+
+  learner      Learner      @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id])
+
+  @@id([learnerId, vehicleClassId])
+  @@index([vehicleClassId])
+  @@map("learner_vehicle_classes")
+}
+
+/// Last registration sequence issued per school and year (atomic upsert).
+model LearnerCounter {
+  schoolId String @map("school_id") @db.Uuid
+  year     Int
+  lastSeq  Int    @map("last_seq")
+
+  @@id([schoolId, year])
+  @@map("learner_counters")
+}
+
+// ─── Scheduling (Phase 3) ───────────────────────────────────────────────────
+
+/// Instructor profile for a staff user (the owner can be admin and instructor).
+model Instructor {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  schoolId                String    @map("school_id") @db.Uuid
+  userId                  String    @unique @map("user_id") @db.Uuid
+  /// Driving licence.
+  licenceNo               String?   @map("licence_no")
+  licenceExpiry           DateTime? @map("licence_expiry") @db.Date
+  /// Driving instructor licence/permit.
+  instructorLicenceNo     String?   @map("instructor_licence_no")
+  instructorLicenceExpiry DateTime? @map("instructor_licence_expiry") @db.Date
+  isActive                Boolean   @default(true) @map("is_active")
+  notes                   String?
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School                   @relation(fields: [schoolId], references: [id])
+  user           User                     @relation(fields: [userId], references: [id])
+  vehicleClasses InstructorVehicleClass[]
+  workingHours   InstructorWorkingHours[]
+  leave          InstructorLeave[]
+  bookings       Booking[]
+
+  @@index([schoolId, isActive])
+  @@map("instructors")
+}
+
+model InstructorVehicleClass {
+  instructorId   String @map("instructor_id") @db.Uuid
+  vehicleClassId String @map("vehicle_class_id") @db.Uuid
+
+  instructor   Instructor   @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id])
+
+  @@id([instructorId, vehicleClassId])
+  @@map("instructor_vehicle_classes")
+}
+
+/// Weekly hours (school time). Several rows per day allow a lunch break.
+model InstructorWorkingHours {
+  id           String @id @default(uuid(7)) @db.Uuid
+  instructorId String @map("instructor_id") @db.Uuid
+  /// 0 = Sunday … 6 = Saturday.
+  weekday      Int
+  startMinute  Int    @map("start_minute")
+  endMinute    Int    @map("end_minute")
+
+  instructor Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@index([instructorId, weekday])
+  @@map("instructor_working_hours")
+}
+
+model InstructorLeave {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  instructorId String   @map("instructor_id") @db.Uuid
+  startAt      DateTime @map("start_at") @db.Timestamptz(3)
+  endAt        DateTime @map("end_at") @db.Timestamptz(3)
+  reason       String?
+  createdById  String?  @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  instructor Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@index([instructorId, startAt])
+  @@map("instructor_leave")
+}
+
+enum Transmission {
+  MANUAL
+  AUTOMATIC
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  UNAVAILABLE
+  RETIRED
+}
+
+model Vehicle {
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  schoolId             String        @map("school_id") @db.Uuid
+  /// Stored upper-case, e.g. "UVA CAB-1234".
+  registrationNo       String        @map("registration_no")
+  make                 String
+  model                String
+  year                 Int?
+  vehicleClassId       String        @map("vehicle_class_id") @db.Uuid
+  transmission         Transmission  @default(MANUAL)
+  status               VehicleStatus @default(AVAILABLE)
+  insuranceExpiry      DateTime?     @map("insurance_expiry") @db.Date
+  revenueLicenceExpiry DateTime?     @map("revenue_licence_expiry") @db.Date
+  emissionTestExpiry   DateTime?     @map("emission_test_expiry") @db.Date
+  notes                String?
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School               @relation(fields: [schoolId], references: [id])
+  vehicleClass VehicleClass         @relation(fields: [vehicleClassId], references: [id])
+  maintenance  VehicleMaintenance[]
+  bookings     Booking[]
+
+  @@unique([schoolId, registrationNo])
+  @@index([schoolId, status])
+  @@map("vehicles")
+}
+
+model VehicleMaintenance {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  vehicleId   String    @map("vehicle_id") @db.Uuid
+  /// SERVICE, REPAIR, TYRES, INSPECTION, OTHER
+  type        String
+  performedOn DateTime  @map("performed_on") @db.Date
+  /// Rupees × 100 (cents).
+  costCents   Int?      @map("cost_cents")
+  odometerKm  Int?      @map("odometer_km")
+  notes       String?
+  nextDueOn   DateTime? @map("next_due_on") @db.Date
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, performedOn(sort: Desc)])
+  @@map("vehicle_maintenance")
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+}
+
+/// A practical driving lesson. Overlaps are blocked by exclusion constraints
+/// (instructor, vehicle and learner) added in the migration SQL.
+model Booking {
+  id                     String            @id @default(uuid(7)) @db.Uuid
+  schoolId               String            @map("school_id") @db.Uuid
+  learnerId              String            @map("learner_id") @db.Uuid
+  instructorId           String            @map("instructor_id") @db.Uuid
+  vehicleId              String?           @map("vehicle_id") @db.Uuid
+  vehicleClassId         String            @map("vehicle_class_id") @db.Uuid
+  startAt                DateTime          @map("start_at") @db.Timestamptz(3)
+  endAt                  DateTime          @map("end_at") @db.Timestamptz(3)
+  status                 BookingStatus     @default(CONFIRMED)
+  location               String?
+  notes                  String?
+  cancelReason           String?           @map("cancel_reason")
+  cancelledAt            DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  rescheduleCount        Int               @default(0) @map("reschedule_count")
+  attendance             AttendanceStatus?
+  actualMinutes          Int?              @map("actual_minutes")
+  attendanceNotes        String?           @map("attendance_notes")
+  attendanceRecordedAt   DateTime?         @map("attendance_recorded_at") @db.Timestamptz(3)
+  attendanceRecordedById String?           @map("attendance_recorded_by_id") @db.Uuid
+  /// e.g. {"steering": 4, "parking": 3}; 1–5.
+  feedbackRatings        Json?             @map("feedback_ratings")
+  feedbackNotes          String?           @map("feedback_notes")
+  feedbackAt             DateTime?         @map("feedback_at") @db.Timestamptz(3)
+  createdById            String?           @map("created_by_id") @db.Uuid
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school       School       @relation(fields: [schoolId], references: [id])
+  learner      Learner      @relation(fields: [learnerId], references: [id])
+  instructor   Instructor   @relation(fields: [instructorId], references: [id])
+  vehicle      Vehicle?     @relation(fields: [vehicleId], references: [id])
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id])
+
+  @@index([schoolId, startAt])
+  @@index([instructorId, startAt])
+  @@index([vehicleId, startAt])
+  @@index([learnerId, startAt])
+  @@map("bookings")
 }
