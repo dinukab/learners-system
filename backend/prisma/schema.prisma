@@ -40,6 +40,7 @@ model School {
   instructors Instructor[]
   vehicles    Vehicle[]
   bookings    Booking[]
+  courses     Course[]
 
   @@map("schools")
 }
@@ -268,6 +269,7 @@ model VehicleClass {
   instructors InstructorVehicleClass[]
   vehicles    Vehicle[]
   bookings    Booking[]
+  courses     CourseVehicleClass[]
 
   @@map("vehicle_classes")
 }
@@ -318,6 +320,7 @@ model Learner {
   createdBy      User?                 @relation("LearnerCreatedBy", fields: [createdById], references: [id])
   vehicleClasses LearnerVehicleClass[]
   bookings       Booking[]
+  lessonProgress LessonProgress[]
 
   @@unique([schoolId, registrationNo])
   @@unique([schoolId, registrationYear, registrationSeq])
@@ -536,4 +539,94 @@ model Booking {
   @@index([vehicleId, startAt])
   @@index([learnerId, startAt])
   @@map("bookings")
+}
+
+// ─── Online learning (Phase 4) ───────────────────────────────────────────────
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CourseAudience {
+  /// Every learner with portal access.
+  ALL
+  /// Only learners registered for one of the course's vehicle classes.
+  VEHICLE_CLASSES
+}
+
+model Course {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  schoolId    String         @map("school_id") @db.Uuid
+  title       String
+  description String?
+  status      CourseStatus   @default(DRAFT)
+  audience    CourseAudience @default(ALL)
+  sortOrder   Int            @default(0) @map("sort_order")
+  publishedAt DateTime?      @map("published_at") @db.Timestamptz(3)
+  createdById String?        @map("created_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  school         School               @relation(fields: [schoolId], references: [id])
+  lessons        CourseLesson[]
+  vehicleClasses CourseVehicleClass[]
+
+  @@index([schoolId, status])
+  @@map("courses")
+}
+
+model CourseVehicleClass {
+  courseId       String @map("course_id") @db.Uuid
+  vehicleClassId String @map("vehicle_class_id") @db.Uuid
+
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  vehicleClass VehicleClass @relation(fields: [vehicleClassId], references: [id])
+
+  @@id([courseId, vehicleClassId])
+  @@map("course_vehicle_classes")
+}
+
+/// A video lesson. Videos are unlisted YouTube videos played inside the portal.
+model CourseLesson {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  courseId        String   @map("course_id") @db.Uuid
+  title           String
+  description     String?
+  /// 11-character YouTube video id.
+  youtubeVideoId  String   @map("youtube_video_id")
+  durationSeconds Int      @map("duration_seconds")
+  sortOrder       Int      @default(0) @map("sort_order")
+  /// Required lessons count towards course completion.
+  isRequired      Boolean  @default(true) @map("is_required")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress LessonProgress[]
+
+  @@index([courseId, sortOrder])
+  @@map("course_lessons")
+}
+
+model LessonProgress {
+  learnerId       String    @map("learner_id") @db.Uuid
+  lessonId        String    @map("lesson_id") @db.Uuid
+  /// Where the learner stopped, to resume from.
+  positionSeconds Int       @default(0) @map("position_seconds")
+  /// Merged [start, end) second ranges actually played.
+  watchedRanges   Json      @default("[]") @map("watched_ranges")
+  watchedSeconds  Int       @default(0) @map("watched_seconds")
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(3)
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  learner Learner      @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  lesson  CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([learnerId, lessonId])
+  @@index([lessonId])
+  @@map("lesson_progress")
 }

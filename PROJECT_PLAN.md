@@ -342,6 +342,13 @@ Each phase ends with a **demo**, green CI, and its **exit criteria** met. Order 
 ### Phase 4: Online learning (LMS)
 **Duration:** 3 weeks · **Goal:** content managers publish courses; learners study and progress is tracked (workflow 6.3, §7).
 
+> **Status (1 Dec 2026): first version built.**
+> - **Client answers:** theory is about 10 pre-recorded videos hosted as **unlisted YouTube** videos and watched inside the portal; no quiz is required to finish a course.
+> - **Built:** courses → video lessons (no modules), draft/publish/unpublish/archive, reordering, an audience of all learners or chosen vehicle classes, and lessons marked required or optional.
+> - **Progress:** the player reports which seconds were actually played; the server accepts at most 2× the real time that has passed, so skipping ahead doesn't count. A lesson is finished at 90 % watched and resumes where the learner stopped.
+> - **Screens:** staff course builder with preview and progress per learner, an "Online learning" card on the learner page, and the portal's My courses and course player.
+> - **Deferred:** PDF/file uploads (no storage provider yet), quizzes, and the announcements feed. Unlisted YouTube videos can be watched by anyone who has the link, so they aren't truly private.
+
 **Backend**
 - Courses → modules → lessons → materials with `sort_order`; reorder endpoints; status `DRAFT / PUBLISHED / ARCHIVED`; preview mode for staff.
 - Lesson fields: title, description, objectives, estimated duration, thumbnail, `is_required`, completion rule.

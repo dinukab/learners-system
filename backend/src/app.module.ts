@@ -13,6 +13,7 @@ import { RbacModule } from './rbac/rbac.module';
 import { UsersModule } from './users/users.module';
 import { LearnersModule } from './learners/learners.module';
 import { SchedulingModule } from './scheduling/scheduling.module';
+import { LearningModule } from './learning/learning.module';
 import { SchoolsModule } from './schools/schools.module';
 import { HealthModule } from './health/health.module';
 
@@ -65,6 +66,7 @@ import { HealthModule } from './health/health.module';
     UsersModule,
     LearnersModule,
     SchedulingModule,
+    LearningModule,
     SchoolsModule,
     HealthModule,
   ],
