@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { paymentNet, todayIn, totals } from './money';
+import { NotificationsService } from '../notifications/notifications.service';
+import { formatLkr } from '../notifications/format';
 import type { CreateCharge, CreatePayment, ListPayments, RefundInput, VoidInput } from './finance.schemas';
 
 type Tx = Prisma.TransactionClient;
@@ -73,6 +75,7 @@ export class FinanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthenticationContext,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ─── Learner account ─────────────────────────────────────────────────────
@@ -229,6 +232,16 @@ export class FinanceService {
           tx,
         );
         return created;
+      });
+      const learner = await this.prisma.learner.findUnique({ where: { id: learnerId }, select: { userId: true } });
+      await this.notifications.notify({
+        schoolId: actor.schoolId,
+        userIds: [learner?.userId],
+        type: 'payment.recorded',
+        title: 'Payment received',
+        body: `We received ${formatLkr(payment.amountCents)} (receipt ${payment.receiptNo}). Thank you!`,
+        link: `/portal/payments/${payment.id}`,
+        email: true,
       });
       return toPaymentDto(payment);
     } catch (error) {

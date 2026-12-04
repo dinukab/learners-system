@@ -1,0 +1,52 @@
+# Nightly database backup of the trial site (SEC-12).
+#
+# Needs two repository secrets (GitHub → Settings → Secrets and variables → Actions):
+#   BACKUP_DATABASE_URL  the Neon *direct* (unpooled) URL of driving_school_trial
+#   BACKUP_PASSPHRASE    a long random passphrase; keep a copy somewhere safe
+#
+# The dump is encrypted before upload, so it is safe even if the repo is public.
+# Restore steps: docs/DEPLOYMENT.md → "Restore from a backup".
+name: Database backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *' # 02:00 Sri Lanka time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install pg_dump 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Dump and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DATABASE_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "::warning::Backup secrets are not set yet; skipping."; exit 0
+          fi
+          file="driving-school-$(date -u +%Y%m%d-%H%M).dump"
+          /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" > "$file"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" --symmetric --cipher-algo AES256 -o "$file.gpg" "$file"
+          rm "$file"
+          echo "BACKUP_FILE=$file.gpg" >> "$GITHUB_ENV"
+          ls -lh "$file.gpg"
+
+      - uses: actions/upload-artifact@v4
+        if: env.BACKUP_FILE != ''
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30

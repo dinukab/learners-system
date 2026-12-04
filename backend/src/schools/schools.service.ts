@@ -16,6 +16,10 @@ const schoolSelect = {
   openMinute: true,
   closeMinute: true,
   openDays: true,
+  lessonReminderHours: true,
+  examReminderDays: true,
+  expiryAlertDays: true,
+  balanceReminders: true,
 } as const;
 
 @Injectable()

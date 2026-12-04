@@ -33,3 +33,8 @@ export const changePasswordSchema = z.object({
   newPassword: newPasswordSchema,
 });
 export type ChangePassword = z.infer<typeof changePasswordSchema>;
+
+/** A portal link token: 43 base64url characters. */
+export const portalLinkSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'This link is not valid'),
+});

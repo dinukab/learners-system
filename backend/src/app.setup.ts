@@ -5,8 +5,8 @@ import { requestContextMiddleware } from './common/request-context';
 
 /** HTTP setup shared by main.ts and the e2e tests, so tests run the real thing. */
 export function configureApp(app: NestExpressApplication): NestExpressApplication {
-  // Behind exactly one proxy (Next.js in dev, the platform's load balancer in prod).
-  app.set('trust proxy', 1);
+  // Proxies in front of the API: Next.js in dev; Vercel's rewrite + Railway's edge on the trial.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.use(requestContextMiddleware);
 
   const frontendOrigin = new URL(

@@ -5,7 +5,8 @@ import { ROLE_KEYS, type PermissionKey } from '../rbac/permissions';
 export interface AuthUser {
   id: string;
   schoolId: string;
-  email: string;
+  /** Null for a learner who signs in only with a WhatsApp portal link. */
+  email: string | null;
   firstName: string;
   lastName: string;
   status: UserStatus;

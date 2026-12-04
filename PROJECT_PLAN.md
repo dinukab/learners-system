@@ -425,6 +425,23 @@ Each phase ends with a **demo**, green CI, and its **exit criteria** met. Order 
 ### Phase 6: Reports & notifications
 **Duration:** 2 weeks · **Goal:** management insight and timely communication (§13, §14).
 
+> **Status (2 Dec 2026): built.**
+> - **Dashboard:** KPI cards (learners in training, lessons today, money received today and this month, amount owed), today's lessons, exams in the next 2 weeks with results still to record, vehicles, and online learning. Each section shows only for staff allowed to see it.
+> - **Reports:** lessons, instructors, vehicles, registrations, exams, online learning and money (money needs `report.finance`). Each has a date range, single-series bar charts and tables with CSV download (UTF-8 with BOM so Sinhala works in Excel, and formula injection is blocked).
+> - **Notifications:** an in-app bell for staff and learners, plus an email queue (`email_deliveries`).
+>   - Failed emails retry after 1, 5, 30 and 120 minutes; after 5 attempts the email is marked failed, and an admin can resend it from Settings → Email log.
+>   - Emails still print to the log until a provider is added in Phase 7.
+> - **Events:**
+>   - Lesson booked, moved or cancelled: to the learner and the instructor.
+>   - Lesson feedback, payment received (with receipt link), exam date set and exam result: to the learner.
+>   - New course published: to the learners it is for, in-app only.
+> - **Scheduled reminders** (`@nestjs/schedule`, every 15 minutes, settings in School settings):
+>   - Lessons 24 hours ahead and exams 3 days ahead, to learners.
+>   - Vehicle documents, maintenance due and instructor licences 30 days ahead, to staff.
+>   - Optional weekly payment reminders.
+>   - Dedupe keys make every reminder once-only, even with several API instances. The email worker claims rows with `SKIP LOCKED`.
+> - **Deferred:** SMS/WhatsApp, admin-editable templates, PDF report export, and materialised views (not needed at this school's size).
+
 **Backend – Dashboard & reports**
 - Dashboard API: total/active/new/completed learners; today's lessons and upcoming bookings; pending payments and outstanding balances (finance permission only); instructor and vehicle availability; enrolment and completion summaries; date-range and branch filters.
 - Reports (date filters, role-based visibility, CSV export, PDF where useful):

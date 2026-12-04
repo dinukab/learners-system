@@ -21,7 +21,7 @@ export class DatabaseHealthIndicator {
       .attempt(async () => {
         await this.prisma.$queryRaw`SELECT 1`;
       })
-      .withTimeout('3s');
+      .withTimeout('10s'); // Neon wakes from auto-suspend in a few seconds
   }
 }
 

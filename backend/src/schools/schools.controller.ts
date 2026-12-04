@@ -18,6 +18,11 @@ export const updateSchoolSchema = z
     openMinute: z.number().int().min(0).max(1439),
     closeMinute: z.number().int().min(1).max(1440),
     openDays: z.array(z.number().int().min(0).max(6)).min(1, 'Choose at least one day').max(7),
+    /** Hours before a lesson to remind the learner; 0 = off. */
+    lessonReminderHours: z.number().int().min(0).max(168),
+    examReminderDays: z.number().int().min(0).max(30),
+    expiryAlertDays: z.number().int().min(0).max(120),
+    balanceReminders: z.boolean(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update')

@@ -103,18 +103,26 @@ async function main() {
   }
   console.log(`✔ ${VEHICLE_CLASSES.length} vehicle classes`);
 
-  // 5. Demo users (never in production)
+  // 5. Demo users: never in production, except a trial run with SEED_DEMO=true
+  //    and its own strong SEED_PASSWORD (the trial site is public).
   if (process.env.NODE_ENV === 'production') {
-    console.log('• production: demo users skipped');
-    return;
+    if (process.env.SEED_DEMO !== 'true') {
+      console.log('• production: demo users skipped');
+      return;
+    }
+    if (!process.env.SEED_PASSWORD || process.env.SEED_PASSWORD.length < 12 || process.env.SEED_PASSWORD === 'Password123') {
+      throw new Error('SEED_DEMO=true in production needs a SEED_PASSWORD of 12+ characters (not the default).');
+    }
   }
+  const trial = process.env.NODE_ENV === 'production';
   const hasher = new PasswordHasher();
   const passwordHash = await hasher.hash(DEMO_PASSWORD);
   for (const demo of DEMO_USERS) {
     const role = await prisma.role.findUniqueOrThrow({ where: { key: demo.role } });
     const user = await prisma.user.upsert({
       where: { email: demo.email },
-      update: {},
+      // On the trial, existing demo accounts get the trial password too (never the dev default).
+      update: trial ? { passwordHash } : {},
       create: {
         schoolId: school.id,
         email: demo.email,
@@ -124,13 +132,14 @@ async function main() {
         status: 'ACTIVE',
       },
     });
+    if (trial) await prisma.session.deleteMany({ where: { userId: user.id } });
     await prisma.userRole.upsert({
       where: { userId_roleId: { userId: user.id, roleId: role.id } },
       update: {},
       create: { userId: user.id, roleId: role.id },
     });
   }
-  console.log(`✔ ${DEMO_USERS.length} demo users (password: ${DEMO_PASSWORD})`);
+  console.log(`✔ ${DEMO_USERS.length} demo users${process.env.NODE_ENV === 'production' ? '' : ` (password: ${DEMO_PASSWORD})`}`);
 
   // 6. Demo instructor profile (classes A, B1, B; school opening hours)
   const instructorUser = await prisma.user.findUniqueOrThrow({ where: { email: 'instructor@example.com' } });

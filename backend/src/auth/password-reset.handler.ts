@@ -30,7 +30,7 @@ export class AppPasswordResetHandler extends PasswordResetHandler {
       where: { email },
       select: { id: true, email: true, passwordHash: true, status: true },
     });
-    if (!user || user.status !== 'ACTIVE') return null;
+    if (!user?.email || user.status !== 'ACTIVE') return null;
     return { id: user.id, email: user.email, passwordHash: user.passwordHash };
   }
 

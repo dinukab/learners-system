@@ -4,8 +4,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { Prisma } from '../generated/prisma/client';
 import { todayIn } from '../finance/money';
+import { NotificationsService } from '../notifications/notifications.service';
+import { formatDay } from '../notifications/format';
 import { countedLessons, courseInclude, STUDY_STATUSES, visibleCoursesWhere } from '../learning/courses.service';
 import type { CreateExam, ExamResultInput, ListExams, UpdateExam } from './exams.schemas';
+
+const EXAM_NAMES = { WRITTEN: 'written exam', PRACTICAL: 'trial (driving test)', MOCK: 'mock test' } as const;
 
 const examInclude = {
   vehicleClass: { select: { code: true, name: true } },
@@ -52,6 +56,7 @@ export class ExamsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthenticationContext,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async forLearner(learnerId: string, { internal = true } = {}) {
@@ -146,6 +151,14 @@ export class ExamsService {
       );
       return created;
     });
+    await this.notifyLearner(learnerId, {
+      type: 'exam.scheduled',
+      title: 'Exam date set',
+      body: `Your ${EXAM_NAMES[exam.type]}${exam.vehicleClass ? ` (class ${exam.vehicleClass.code})` : ''} is on ${formatDay(input.examDate)}${
+        input.startTime ? ` at ${input.startTime}` : ''
+      }${input.venue ? ` at ${input.venue}` : ''}.`,
+      email: true,
+    });
     return toExamDto(exam);
   }
 
@@ -230,6 +243,17 @@ export class ExamsService {
       suggestComplete =
         learner.status !== 'COMPLETED' && learner.vehicleClasses.every((v) => passedIds.has(v.vehicleClassId));
     }
+    await this.notifyLearner(exam.learnerId, {
+      type: 'exam.result',
+      title: 'Exam result',
+      body:
+        input.result === 'PASSED'
+          ? `Congratulations! You passed your ${EXAM_NAMES[exam.type]}.`
+          : input.result === 'FAILED'
+            ? `Your ${EXAM_NAMES[exam.type]} result is recorded. Talk to the school about the next attempt.`
+            : `You were marked absent for your ${EXAM_NAMES[exam.type]}. Please contact the school.`,
+      email: false,
+    });
     return { exam: toExamDto(updated), suggestComplete };
   }
 
@@ -327,6 +351,12 @@ export class ExamsService {
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
+
+  private async notifyLearner(learnerId: string, n: { type: string; title: string; body: string; email: boolean }) {
+    const actor = this.auth.requireUser();
+    const learner = await this.prisma.learner.findUnique({ where: { id: learnerId }, select: { userId: true } });
+    await this.notifications.notify({ schoolId: actor.schoolId, userIds: [learner?.userId], link: '/portal/exams', ...n });
+  }
 
   private async findLearner(id: string) {
     const actor = this.auth.requireUser();

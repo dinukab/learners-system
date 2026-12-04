@@ -130,7 +130,7 @@ export class UsersService {
       );
       return { user, token };
     });
-    await this.invitations.send(user, await this.schoolName(actor.schoolId), token);
+    await this.invitations.send({ ...user, email: user.email! }, await this.schoolName(actor.schoolId), token);
     return toUserDto(await this.findInSchool(user.id));
   }
 
@@ -140,6 +140,8 @@ export class UsersService {
     if (user.status !== 'INVITED') {
       throw new BadRequestException('This user has already accepted their invitation');
     }
+    const email = user.email;
+    if (!email) throw new BadRequestException('This account has no email address');
     const token = await this.prisma.$transaction(async (tx) => {
       const token = await this.invitations.create(user.id, actor.id, tx);
       await this.audit.record(
@@ -148,7 +150,7 @@ export class UsersService {
       );
       return token;
     });
-    await this.invitations.send(user, await this.schoolName(actor.schoolId), token);
+    await this.invitations.send({ ...user, email }, await this.schoolName(actor.schoolId), token);
     return toUserDto(await this.findInSchool(id));
   }
 

@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nes
 import { z } from 'zod';
 import { RequirePermission, RequireAnyPermission } from '../rbac/require-permission.decorator';
 import { LearnersService } from './learners.service';
+import { PortalLinksService } from './portal-links.service';
 import {
   changeStatusSchema,
   createLearnerSchema,
@@ -19,7 +20,10 @@ const uuid = z.uuid();
 
 @Controller()
 export class LearnersController {
-  constructor(private readonly learners: LearnersService) {}
+  constructor(
+    private readonly learners: LearnersService,
+    private readonly portalLinks: PortalLinksService,
+  ) {}
 
   @Get('vehicle-classes')
   @RequireAnyPermission('learner.read', 'portal.access')
@@ -88,5 +92,26 @@ export class LearnersController {
   @RequirePermission('learner.update')
   invitePortal(@Param('id', { schema: uuid }) id: string) {
     return this.learners.invitePortal(id);
+  }
+
+  /** The learner's WhatsApp portal link (a sign-in credential, so update permission). */
+  @Get('learners/:id/portal-link')
+  @RequirePermission('learner.update')
+  async portalLink(@Param('id', { schema: uuid }) id: string) {
+    return { link: await this.portalLinks.current(id) };
+  }
+
+  @Post('learners/:id/portal-link')
+  @HttpCode(200)
+  @RequirePermission('learner.update')
+  createPortalLink(@Param('id', { schema: uuid }) id: string) {
+    return this.portalLinks.getOrCreate(id);
+  }
+
+  @Post('learners/:id/portal-link/reset')
+  @HttpCode(200)
+  @RequirePermission('learner.update')
+  resetPortalLink(@Param('id', { schema: uuid }) id: string) {
+    return this.portalLinks.reset(id);
   }
 }

@@ -10,6 +10,7 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  portalLinkSchema,
   resetPasswordSchema,
   type ChangePassword,
   type Login,
@@ -80,6 +81,15 @@ export class AuthController {
     @Body({ schema: acceptInvitationSchema }) body: { token: string; password: string },
   ) {
     return this.authService.acceptInvitation(body.token, body.password);
+  }
+
+  /** A learner opens their WhatsApp portal link: signs them in, no password. */
+  @Public()
+  @Post('portal-link')
+  @HttpCode(200)
+  @Throttle(STRICT)
+  portalLink(@Body({ schema: portalLinkSchema }) body: { token: string }) {
+    return this.authService.signInWithPortalLink(body.token);
   }
 
   @Post('change-password')

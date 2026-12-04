@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuthenticationContext } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { LearnerStatus, Prisma } from '../generated/prisma/client';
 import type {
   CourseStatusInput,
@@ -79,6 +80,7 @@ export class CoursesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthenticationContext,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list() {
@@ -183,7 +185,33 @@ export class CoursesService {
         tx,
       );
     });
+    if (status === 'PUBLISHED') await this.announce(current);
     return this.get(id);
+  }
+
+  /** In-app note to the learners a newly published course is for (once per course). */
+  private async announce(course: CourseRow) {
+    const actor = this.auth.requireUser();
+    const learners = await this.prisma.learner.findMany({
+      where: {
+        schoolId: actor.schoolId,
+        status: { in: STUDY_STATUSES },
+        userId: { not: null },
+        ...(course.audience === 'VEHICLE_CLASSES'
+          ? { vehicleClasses: { some: { vehicleClassId: { in: course.vehicleClasses.map((v) => v.vehicleClassId) } } } }
+          : {}),
+      },
+      select: { userId: true },
+    });
+    await this.notifications.notify({
+      schoolId: actor.schoolId,
+      userIds: learners.map((l) => l.userId),
+      type: 'course.published',
+      title: 'New online course',
+      body: `“${course.title}” is ready to watch (${course.lessons.length} ${course.lessons.length === 1 ? 'video' : 'videos'}).`,
+      link: `/portal/courses/${course.id}`,
+      dedupeKey: `course-published:${course.id}`,
+    });
   }
 
   /** Only courses nobody has started can be deleted; others are archived. */

@@ -16,6 +16,8 @@ import { SchedulingModule } from './scheduling/scheduling.module';
 import { LearningModule } from './learning/learning.module';
 import { FinanceModule } from './finance/finance.module';
 import { ExamsModule } from './exams/exams.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { ReportsModule } from './reports/reports.module';
 import { SchoolsModule } from './schools/schools.module';
 import { HealthModule } from './health/health.module';
 
@@ -63,6 +65,7 @@ import { HealthModule } from './health/health.module';
     AuthorizationModule.forRoot(),
     RateLimitModule,
     AuditModule,
+    NotificationsModule,
     AuthModule,
     RbacModule,
     UsersModule,
@@ -71,6 +74,7 @@ import { HealthModule } from './health/health.module';
     LearningModule,
     FinanceModule,
     ExamsModule,
+    ReportsModule,
     SchoolsModule,
     HealthModule,
   ],

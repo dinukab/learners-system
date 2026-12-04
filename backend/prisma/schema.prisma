@@ -16,34 +16,42 @@ datasource db {
 // ─── Tenancy ────────────────────────────────────────────────────────────────
 
 model School {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  name          String
-  code          String   @unique
-  email         String?
-  phone         String?
-  address       String?
-  timezone      String   @default("Asia/Colombo")
-  currency      String   @default("LKR") @db.Char(3)
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  name                String
+  code                String   @unique
+  email               String?
+  phone               String?
+  address             String?
+  timezone            String   @default("Asia/Colombo")
+  currency            String   @default("LKR") @db.Char(3)
   /// Scheduling defaults (Phase 3): lesson length and opening hours (minutes from midnight, school time).
-  lessonMinutes Int      @default(30) @map("lesson_minutes")
-  openMinute    Int      @default(480) @map("open_minute")
-  closeMinute   Int      @default(1020) @map("close_minute")
+  lessonMinutes       Int      @default(30) @map("lesson_minutes")
+  openMinute          Int      @default(480) @map("open_minute")
+  closeMinute         Int      @default(1020) @map("close_minute")
   /// 0 = Sunday … 6 = Saturday.
-  openDays      Int[]    @default([1, 2, 3, 4, 5, 6]) @map("open_days")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  openDays            Int[]    @default([1, 2, 3, 4, 5, 6]) @map("open_days")
+  /// Notifications (Phase 6). 0 turns a reminder off.
+  lessonReminderHours Int      @default(24) @map("lesson_reminder_hours")
+  examReminderDays    Int      @default(3) @map("exam_reminder_days")
+  expiryAlertDays     Int      @default(30) @map("expiry_alert_days")
+  /// Weekly email/in-app reminder to learners with an overdue balance.
+  balanceReminders    Boolean  @default(false) @map("balance_reminders")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches    Branch[]
-  users       User[]
-  auditLogs   AuditLog[]
-  learners    Learner[]
-  instructors Instructor[]
-  vehicles    Vehicle[]
-  bookings    Booking[]
-  courses     Course[]
-  charges     Charge[]
-  payments    Payment[]
-  exams       Exam[]
+  branches      Branch[]
+  users         User[]
+  auditLogs     AuditLog[]
+  learners      Learner[]
+  instructors   Instructor[]
+  vehicles      Vehicle[]
+  bookings      Booking[]
+  courses       Course[]
+  charges       Charge[]
+  payments      Payment[]
+  exams         Exam[]
+  notifications Notification[]
+  emails        EmailDelivery[]
 
   @@map("schools")
 }
@@ -78,8 +86,9 @@ model User {
   id           String     @id @default(uuid(7)) @db.Uuid
   schoolId     String     @map("school_id") @db.Uuid
   branchId     String?    @map("branch_id") @db.Uuid
-  /// Always stored trimmed and lower-cased.
-  email        String     @unique
+  /// Always stored trimmed and lower-cased. Null for a learner who only uses a
+  /// WhatsApp portal link (Postgres allows any number of NULLs in a unique column).
+  email        String?    @unique
   /// Null until the user accepts their invitation.
   passwordHash String?    @map("password_hash")
   firstName    String     @map("first_name")
@@ -100,6 +109,7 @@ model User {
   rolesGiven       UserRole[]          @relation("UserRoleAssignedBy")
   sessions         Session[]
   emailTokens      EmailToken[]
+  portalLinksMade  PortalLink[]        @relation("PortalLinkCreatedBy")
   invitations      Invitation[]        @relation("InvitationUser")
   invitesSent      Invitation[]        @relation("InvitationCreatedBy")
   auditLogs        AuditLog[]
@@ -107,6 +117,7 @@ model User {
   learnersAdded    Learner[]           @relation("LearnerCreatedBy")
   instructor       Instructor?
   paymentsReceived Payment[]           @relation("PaymentReceivedBy")
+  notifications    Notification[]
   adjustmentsMade  PaymentAdjustment[] @relation("AdjustmentCreatedBy")
 
   @@index([schoolId, status])
@@ -323,6 +334,7 @@ model Learner {
 
   school         School                @relation(fields: [schoolId], references: [id])
   user           User?                 @relation("LearnerAccount", fields: [userId], references: [id])
+  portalLinks    PortalLink[]
   createdBy      User?                 @relation("LearnerCreatedBy", fields: [createdById], references: [id])
   vehicleClasses LearnerVehicleClass[]
   bookings       Booking[]
@@ -788,4 +800,84 @@ model Exam {
   @@index([schoolId, examDate])
   @@index([learnerId, type])
   @@map("exams")
+}
+
+// ─── Notifications (Phase 6) ─────────────────────────────────────────────────
+
+/// An in-app notification for one user (the bell).
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  schoolId  String    @map("school_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// e.g. "booking.confirmed", "reminder.lesson", "alert.vehicle_expiry".
+  type      String
+  title     String
+  body      String
+  /// Page in the app to open, e.g. "/portal/schedule".
+  link      String?
+  /// Stops the same reminder being sent twice, e.g. "lesson-reminder:<bookingId>".
+  dedupeKey String?   @map("dedupe_key")
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school School          @relation(fields: [schoolId], references: [id])
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emails EmailDelivery[]
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Outgoing email queue and log; failed sends are retried with back-off.
+model EmailDelivery {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  schoolId       String      @map("school_id") @db.Uuid
+  notificationId String?     @map("notification_id") @db.Uuid
+  to             String
+  subject        String
+  text           String
+  status         EmailStatus @default(PENDING)
+  attempts       Int         @default(0)
+  nextAttemptAt  DateTime    @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lastError      String?     @map("last_error")
+  sentAt         DateTime?   @map("sent_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  school       School        @relation(fields: [schoolId], references: [id])
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([schoolId, createdAt])
+  @@map("email_deliveries")
+}
+
+/// A learner's personal portal link, shared by WhatsApp: opening it signs the
+/// learner in without an email or password. One active link per learner; a
+/// new one revokes the old.
+///
+/// The token is stored as-is (not hashed) so staff can share the same link
+/// again. It is 256 bits of randomness, as hard to guess as a session ID, and
+/// grants no more than the learner's own portal.
+model PortalLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  learnerId   String    @map("learner_id") @db.Uuid
+  token       String    @unique
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
+  useCount    Int       @default(0) @map("use_count")
+
+  learner   Learner @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("PortalLinkCreatedBy", fields: [createdById], references: [id])
+
+  @@index([learnerId])
+  @@map("portal_links")
 }

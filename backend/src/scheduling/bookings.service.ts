@@ -8,6 +8,8 @@ import {
 import { AuthenticationContext } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { formatWhen } from '../notifications/format';
 import type { AuthUser } from '../auth/auth-user';
 import type { BookingStatus, Prisma } from '../generated/prisma/client';
 import type {
@@ -64,6 +66,7 @@ export class BookingsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthenticationContext,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -327,6 +330,7 @@ export class BookingsService {
         return booking.id;
       }),
     );
+    await this.notifyChange(id, 'booked');
     return this.get(id);
   }
 
@@ -378,6 +382,7 @@ export class BookingsService {
         );
       }),
     );
+    await this.notifyChange(id, 'rescheduled', { previousStart: current.startAt, previousInstructorUserId: current.instructor.userId });
     return this.get(id);
   }
 
@@ -401,6 +406,7 @@ export class BookingsService {
         tx,
       );
     });
+    await this.notifyChange(id, 'cancelled', { reason });
     return this.get(id);
   }
 
@@ -462,7 +468,72 @@ export class BookingsService {
         tx,
       );
     });
+    const learnerUser = await this.prisma.learner.findUnique({ where: { id: current.learnerId }, select: { userId: true } });
+    if (learnerUser?.userId) {
+      await this.notifications.notify({
+        schoolId: actor.schoolId,
+        userIds: [learnerUser.userId],
+        type: 'booking.feedback',
+        title: 'Feedback on your lesson',
+        body: `Your instructor left feedback on your lesson of ${formatWhen(current.startAt, (await this.school(actor.schoolId)).timezone)}.`,
+        link: '/portal/schedule',
+        dedupeKey: `lesson-feedback:${id}`,
+      });
+    }
     return this.get(id);
+  }
+
+  // ── Notifications ──────────────────────────────────────────────────────────
+
+  /** Tells the learner (portal) and the instructor about a booking change, not the person who made it. */
+  private async notifyChange(
+    id: string,
+    event: 'booked' | 'rescheduled' | 'cancelled',
+    extra: { previousStart?: Date; previousInstructorUserId?: string; reason?: string } = {},
+  ) {
+    const actor = this.auth.requireUser();
+    const b = await this.prisma.booking.findUniqueOrThrow({
+      where: { id },
+      select: {
+        startAt: true,
+        location: true,
+        learner: { select: { userId: true, nameWithInitials: true } },
+        instructor: { select: { userId: true, user: { select: { firstName: true, lastName: true } } } },
+      },
+    });
+    const { timezone } = await this.school(actor.schoolId);
+    const when = formatWhen(b.startAt, timezone);
+    const before = extra.previousStart ? formatWhen(extra.previousStart, timezone) : '';
+    const instructorName = `${b.instructor.user.firstName} ${b.instructor.user.lastName}`;
+    const place = b.location ? ` at ${b.location}` : '';
+    const learnerText = {
+      booked: { title: 'Driving lesson booked', body: `Your driving lesson is on ${when} with ${instructorName}${place}.` },
+      rescheduled: { title: 'Driving lesson moved', body: `Your driving lesson on ${before} has moved to ${when} with ${instructorName}${place}.` },
+      cancelled: { title: 'Driving lesson cancelled', body: `Your driving lesson on ${when} was cancelled${extra.reason ? `: ${extra.reason}` : '.'}` },
+    }[event];
+    const staffText = {
+      booked: { title: 'New lesson', body: `${b.learner.nameWithInitials}: ${when}${place}.` },
+      rescheduled: { title: 'Lesson moved', body: `${b.learner.nameWithInitials}: ${before} → ${when}${place}.` },
+      cancelled: { title: 'Lesson cancelled', body: `${b.learner.nameWithInitials} on ${when}${extra.reason ? `: ${extra.reason}` : '.'}` },
+    }[event];
+
+    await this.notifications.notify({
+      schoolId: actor.schoolId,
+      userIds: [b.learner.userId],
+      type: `booking.${event}`,
+      ...learnerText,
+      link: '/portal/schedule',
+      email: true,
+    });
+    const instructors = [b.instructor.userId, extra.previousInstructorUserId].filter((u) => u && u !== actor.id);
+    await this.notifications.notify({
+      schoolId: actor.schoolId,
+      userIds: instructors,
+      type: `booking.${event}`,
+      ...staffText,
+      link: '/dashboard/my-lessons',
+      email: true,
+    });
   }
 
   // ── Rules ──────────────────────────────────────────────────────────────────

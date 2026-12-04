@@ -86,6 +86,55 @@ export class AuthService {
     return this.profile(found.id);
   }
 
+  /**
+   * Signs a learner in with their personal portal link (shared by WhatsApp).
+   * Every failure gives the same answer, so a guessed token learns nothing.
+   */
+  async signInWithPortalLink(token: string) {
+    const link = await this.prisma.portalLink.findUnique({
+      where: { token },
+      include: {
+        learner: { select: { id: true, status: true, schoolId: true, user: { select: { id: true, status: true } } } },
+      },
+    });
+    const user = link?.learner.user;
+    if (
+      !link ||
+      link.revokedAt ||
+      !user ||
+      link.learner.status === 'WITHDRAWN' ||
+      user.status === 'SUSPENDED' ||
+      user.status === 'DEACTIVATED'
+    ) {
+      throw new UnauthorizedException('This link no longer works. Ask the school for a new one.');
+    }
+    // An emailed invitation that was never accepted: the link counts as accepting it.
+    if (user.status === 'INVITED') {
+      await this.prisma.user.update({ where: { id: user.id }, data: { status: 'ACTIVE' } });
+    }
+    await this.signInService.signIn(user.id, { method: 'portal-link' });
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.portalLink.update({
+        where: { id: link.id },
+        data: { lastUsedAt: now, useCount: { increment: 1 } },
+      }),
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: now, lastLoginIp: getRequestContext()?.ip ?? null },
+      }),
+    ]);
+    await this.audit.record({
+      action: 'auth.login',
+      entityType: 'user',
+      entityId: user.id,
+      actorId: user.id,
+      schoolId: link.learner.schoolId,
+      after: { method: 'portal-link' },
+    });
+    return this.profile(user.id);
+  }
+
   async logout(user: AuthUser) {
     await this.signInService.signOut();
     await this.audit.record({ action: 'auth.logout', entityType: 'user', entityId: user.id });
