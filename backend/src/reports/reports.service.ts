@@ -51,8 +51,8 @@ export class ReportsService {
 
   private async learnerKpis(actor: AuthUser, monthStart: string) {
     const [byStatus, newThisMonth] = await Promise.all([
-      this.prisma.learner.groupBy({ by: ['status'], where: { schoolId: actor.schoolId }, _count: true }),
-      this.prisma.learner.count({ where: { schoolId: actor.schoolId, registeredOn: { gte: new Date(monthStart) } } }),
+      this.prisma.learner.groupBy({ by: ['status'], where: { schoolId: actor.schoolId, deletedAt: null }, _count: true }),
+      this.prisma.learner.count({ where: { schoolId: actor.schoolId, deletedAt: null, registeredOn: { gte: new Date(monthStart) } } }),
     ]);
     const counts = Object.fromEntries(byStatus.map((s) => [s.status, s._count])) as Record<string, number>;
     return {
@@ -144,7 +144,7 @@ export class ReportsService {
   private async fleetKpis(actor: AuthUser, today: string) {
     const limit = new Date(addDays(today, 30));
     const vehicles = await this.prisma.vehicle.findMany({
-      where: { schoolId: actor.schoolId, status: { not: 'RETIRED' } },
+      where: { schoolId: actor.schoolId, deletedAt: null, status: { not: 'RETIRED' } },
       select: { status: true, insuranceExpiry: true, revenueLicenceExpiry: true, emissionTestExpiry: true },
     });
     const soon = (d: Date | null) => !!d && d <= limit;
@@ -174,21 +174,21 @@ export class ReportsService {
     const [registered, byStatus, byClass, byDistrict] = await Promise.all([
       this.prisma.$queryRaw<{ month: string; count: bigint }[]>`
         SELECT to_char(registered_on, 'YYYY-MM') AS month, COUNT(*) AS count
-        FROM learners WHERE school_id = ${actor.schoolId}::uuid
+        FROM learners WHERE school_id = ${actor.schoolId}::uuid AND deleted_at IS NULL
           AND registered_on BETWEEN ${new Date(from)}::date AND ${new Date(to)}::date
         GROUP BY 1 ORDER BY 1`,
-      this.prisma.learner.groupBy({ by: ['status'], where: { schoolId: actor.schoolId, registeredOn: range }, _count: true }),
+      this.prisma.learner.groupBy({ by: ['status'], where: { schoolId: actor.schoolId, deletedAt: null, registeredOn: range }, _count: true }),
       this.prisma.$queryRaw<{ code: string; name: string; count: bigint }[]>`
         SELECT vc.code, vc.name, COUNT(*) AS count
         FROM learner_vehicle_classes lvc
         JOIN learners l ON l.id = lvc.learner_id
         JOIN vehicle_classes vc ON vc.id = lvc.vehicle_class_id
-        WHERE l.school_id = ${actor.schoolId}::uuid
+        WHERE l.school_id = ${actor.schoolId}::uuid AND l.deleted_at IS NULL
           AND l.registered_on BETWEEN ${new Date(from)}::date AND ${new Date(to)}::date
         GROUP BY vc.code, vc.name, vc.sort_order ORDER BY vc.sort_order`,
       this.prisma.learner.groupBy({
         by: ['district'],
-        where: { schoolId: actor.schoolId, registeredOn: range },
+        where: { schoolId: actor.schoolId, deletedAt: null, registeredOn: range },
         _count: true,
         orderBy: { _count: { district: 'desc' } },
       }),
@@ -470,7 +470,7 @@ export class ReportsService {
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
     const learners = await this.prisma.learner.findMany({
-      where: { schoolId, status: { in: STUDY_STATUSES }, userId: { not: null } },
+      where: { schoolId, deletedAt: null, status: { in: STUDY_STATUSES }, userId: { not: null } },
       select: { id: true, vehicleClasses: { select: { vehicleClassId: true } } },
     });
     return courses.map((c) => {

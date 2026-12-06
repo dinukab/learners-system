@@ -7,9 +7,16 @@ import { PageHeader } from "@/components/page-header";
 import { FormError } from "@/components/form-field";
 import { ExamResultPill, ReadinessList } from "@/components/learner-exams";
 import { api } from "@/lib/api";
-import { examTitle, formatDay, formatScore, type LearnerExams } from "@/lib/exams";
+import { formatDay, formatScore, type Exam, type LearnerExams } from "@/lib/exams";
+import { useT, type Translate } from "@/lib/i18n";
+
+function examName(e: Pick<Exam, "type" | "vehicleClass" | "attemptNo">, t: Translate) {
+  const cls = e.vehicleClass ? ` · ${e.vehicleClass.code}` : "";
+  return `${t(`examType.${e.type}`)}${cls}${e.attemptNo > 1 ? ` · ${t("exams.attempt", { n: e.attemptNo })}` : ""}`;
+}
 
 export default function MyExamsPage() {
+  const t = useT();
   const data = useQuery({
     queryKey: ["my-exams"],
     queryFn: ({ signal }) => api<LearnerExams>("/me/exams", { signal }),
@@ -21,24 +28,24 @@ export default function MyExamsPage() {
   const past = exams.filter((e) => e.result !== "SCHEDULED");
   return (
     <>
-      <PageHeader title="My exams" description="Written exam, trial and mock test dates and results." />
+      <PageHeader title={t("exams.title")} description={t("home.exams")} />
       <div className="grid gap-6 md:grid-cols-[1fr_18rem]">
         <div className="grid content-start gap-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Coming up</CardTitle>
+              <CardTitle className="text-base">{t("exams.upcoming")}</CardTitle>
             </CardHeader>
             <CardContent>
               {upcoming.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No exams scheduled.</p>
+                <p className="text-sm text-muted-foreground">{t("exams.none")}</p>
               ) : (
                 <ul className="divide-y text-sm">
                   {upcoming.map((e) => (
                     <li key={e.id} className="py-2">
-                      <span className="font-medium">{examTitle(e)}</span>
+                      <span className="font-medium">{examName(e, t)}</span>
                       <span className="block text-muted-foreground">
                         {formatDay(e.examDate)}
-                        {e.startTime ? ` at ${e.startTime}` : ""}
+                        {e.startTime ? ` · ${t("exams.at", { time: e.startTime })}` : ""}
                         {e.venue ? ` · ${e.venue}` : ""}
                       </span>
                     </li>
@@ -49,20 +56,20 @@ export default function MyExamsPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Results</CardTitle>
+              <CardTitle className="text-base">{t("exams.results")}</CardTitle>
             </CardHeader>
             <CardContent>
               {past.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No results yet.</p>
+                <p className="text-sm text-muted-foreground">{t("exams.noResults")}</p>
               ) : (
                 <ul className="divide-y text-sm">
                   {past.map((e) => (
                     <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <span>
-                        <span className="font-medium">{examTitle(e)}</span>
+                        <span className="font-medium">{examName(e, t)}</span>
                         <span className="block text-muted-foreground">
                           {formatDay(e.examDate)}
-                          {formatScore(e) ? ` · score ${formatScore(e)}` : ""}
+                          {formatScore(e) ? ` · ${t("exams.score", { s: formatScore(e)! })}` : ""}
                         </span>
                       </span>
                       <ExamResultPill result={e.result} />
@@ -75,7 +82,7 @@ export default function MyExamsPage() {
         </div>
         <Card className="content-start">
           <CardHeader>
-            <CardTitle className="text-base">Your progress</CardTitle>
+            <CardTitle className="text-base">{t("exams.progress")}</CardTitle>
           </CardHeader>
           <CardContent>
             <ReadinessList items={readiness} />

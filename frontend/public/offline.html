@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="si">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Sonega Learners · Offline</title>
+    <style>
+      :root { color-scheme: light dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        padding: 24px; text-align: center; background: #f5f5f5; color: #171717;
+        font-family: system-ui, -apple-system, "Noto Sans Sinhala", "Iskoola Pota", "Noto Sans Tamil", "Latha", sans-serif;
+      }
+      @media (prefers-color-scheme: dark) { body { background: #0a0a0a; color: #fafafa; } p { color: #a3a3a3 !important; } }
+      main { max-width: 22rem; display: grid; gap: 14px; justify-items: center; }
+      img { width: 96px; height: 96px; border-radius: 9999px; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+      h1 { margin: 4px 0 0; font-size: 1.15rem; }
+      p { margin: 0; font-size: .92rem; line-height: 1.5; color: #525252; }
+      button {
+        margin-top: 8px; border: 0; border-radius: 10px; padding: 12px 22px; font-size: 1rem; font-weight: 600;
+        background: #0356c5; color: #fff; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/logo.jpg" alt="Sonega Learners" />
+      <h1>අන්තර්ජාල සම්බන්ධතාවය නැත</h1>
+      <p>ඔබගේ දුරකථනයේ දත්ත හෝ Wi-Fi සක්‍රිය දැයි බලා නැවත උත්සාහ කරන්න.</p>
+      <p>இணைய இணைப்பு இல்லை. மொபைல் டேட்டா அல்லது Wi-Fi ஐச் சரிபார்த்து மீண்டும் முயலவும்.</p>
+      <p>You're offline. Check your mobile data or Wi-Fi and try again.</p>
+      <button type="button" onclick="location.reload()">නැවත උත්සාහ කරන්න · Try again</button>
+    </main>
+  </body>
+</html>

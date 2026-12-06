@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Lock, Plus } from "lucide-react";
+import { Lock, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PermissionGate } from "@/components/permission-gate";
 import { FormError, FormField } from "@/components/form-field";
 import { useCan } from "@/hooks/use-me";
@@ -80,6 +81,7 @@ function RolesEditor() {
               role={selected}
               catalogue={permissions.data}
               editable={can("role.manage") && selected.key !== "super_admin"}
+              onDeleted={() => setSelectedKey(null)}
             />
           ) : null}
         </div>
@@ -92,12 +94,29 @@ function RolePermissions({
   role,
   catalogue,
   editable,
+  onDeleted,
 }: {
   role: Role;
   catalogue: Permission[];
   editable: boolean;
+  onDeleted: () => void;
 }) {
   const queryClient = useQueryClient();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => api(`/roles/${role.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success(`${role.name} deleted`);
+      setConfirmDelete(false);
+      onDeleted();
+      queryClient.invalidateQueries({ queryKey: ["roles"] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Something went wrong");
+      setConfirmDelete(false);
+    },
+  });
+  const canDelete = editable && !role.isSystem;
   // The parent remounts this (key) when the saved permissions change.
   const [value, setValue] = useState<string[]>(role.permissions);
 
@@ -131,6 +150,26 @@ function RolePermissions({
           ) : null}
         </CardTitle>
         {role.description ? <CardDescription>{role.description}</CardDescription> : null}
+        {canDelete ? (
+          <CardAction>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              disabled={role.userCount > 0}
+              title={role.userCount > 0 ? "Take this role off everyone who has it first" : undefined}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 /> Delete role
+            </Button>
+          </CardAction>
+        ) : null}
+        {canDelete && role.userCount > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {role.userCount} {role.userCount === 1 ? "person has" : "people have"} this role. Take it off them (or
+            delete them) before deleting the role.
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="grid gap-6">
         <FormError messages={save.error instanceof ApiError ? save.error.messages : null} />
@@ -177,6 +216,16 @@ function RolePermissions({
           </div>
         ) : null}
       </CardContent>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete the ${role.name} role?`}
+        description="The role and its permission list are removed. This can't be undone."
+        confirmLabel="Delete role"
+        destructive
+        pending={remove.isPending}
+        onConfirm={() => remove.mutate()}
+      />
     </Card>
   );
 }

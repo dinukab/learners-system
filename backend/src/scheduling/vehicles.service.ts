@@ -25,7 +25,7 @@ export class VehiclesService {
   async list(includeRetired = false) {
     const actor = this.auth.requireUser();
     const rows = await this.prisma.vehicle.findMany({
-      where: { schoolId: actor.schoolId, ...(includeRetired ? {} : { status: { not: 'RETIRED' } }) },
+      where: { schoolId: actor.schoolId, deletedAt: null, ...(includeRetired ? {} : { status: { not: 'RETIRED' } }) },
       include: vehicleInclude,
       orderBy: [{ vehicleClass: { sortOrder: 'asc' } }, { registrationNo: 'asc' }],
     });
@@ -156,12 +156,40 @@ export class VehiclesService {
     return this.maintenance(id);
   }
 
+  /**
+   * Deletes a vehicle. It is hidden everywhere and its registration number can be reused,
+   * but past lessons keep showing it. Refused while future lessons still use it.
+   */
+  async remove(id: string) {
+    const current = await this.findInSchool(id);
+    const upcoming = await this.prisma.booking.count({
+      where: { vehicleId: id, status: { in: ['CONFIRMED', 'REQUESTED'] }, startAt: { gte: new Date() } },
+    });
+    if (upcoming > 0) {
+      throw new ConflictException(
+        `${current.registrationNo} has ${upcoming} upcoming lesson${upcoming === 1 ? '' : 's'}. Move them to another vehicle or cancel them first.`,
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.vehicle.update({ where: { id }, data: { deletedAt: new Date(), status: 'RETIRED' } });
+      await this.audit.record(
+        {
+          action: 'vehicle.deleted',
+          entityType: 'vehicle',
+          entityId: id,
+          before: { registrationNo: current.registrationNo, make: current.make, model: current.model, status: current.status },
+        },
+        tx,
+      );
+    });
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   private async findInSchool(id: string): Promise<VehicleRow> {
     const actor = this.auth.requireUser();
     const row = await this.prisma.vehicle.findFirst({
-      where: { id, schoolId: actor.schoolId },
+      where: { id, schoolId: actor.schoolId, deletedAt: null },
       include: vehicleInclude,
     });
     if (!row) throw new NotFoundException('Vehicle not found');
@@ -176,7 +204,7 @@ export class VehiclesService {
 
   private async assertRegistrationFree(schoolId: string, registrationNo: string, excludeId?: string) {
     const found = await this.prisma.vehicle.findFirst({
-      where: { schoolId, registrationNo, ...(excludeId ? { id: { not: excludeId } } : {}) },
+      where: { schoolId, registrationNo, deletedAt: null, ...(excludeId ? { id: { not: excludeId } } : {}) },
       select: { id: true },
     });
     if (found) throw new ConflictException(`A vehicle with registration ${registrationNo} already exists`);

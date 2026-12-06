@@ -80,7 +80,7 @@ export class PortalLinksService {
 
   private async findLearner(id: string) {
     const learner = await this.prisma.learner.findFirst({
-      where: { id, schoolId: this.auth.requireUser().schoolId },
+      where: { id, schoolId: this.auth.requireUser().schoolId, deletedAt: null },
       select: {
         id: true,
         schoolId: true,

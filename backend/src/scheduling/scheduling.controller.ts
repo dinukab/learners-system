@@ -99,6 +99,14 @@ export class InstructorsController {
   removeLeave(@Param('id', { schema: uuid }) id: string, @Param('leaveId', { schema: uuid }) leaveId: string) {
     return this.instructors.removeLeave(id, leaveId);
   }
+
+  /** Deletes the instructor profile; the staff account stays. */
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission('instructor.manage')
+  async remove(@Param('id', { schema: uuid }) id: string) {
+    await this.instructors.remove(id);
+  }
 }
 
 @Controller('vehicles')
@@ -139,6 +147,13 @@ export class VehiclesController {
   @RequirePermission('vehicle.manage')
   addMaintenance(@Param('id', { schema: uuid }) id: string, @Body({ schema: maintenanceSchema }) body: MaintenanceInput) {
     return this.vehicles.addMaintenance(id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission('vehicle.manage')
+  async remove(@Param('id', { schema: uuid }) id: string) {
+    await this.vehicles.remove(id);
   }
 }
 

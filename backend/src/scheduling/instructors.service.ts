@@ -46,7 +46,7 @@ export class InstructorsService {
   async list(includeInactive = false) {
     const actor = this.auth.requireUser();
     const rows = await this.prisma.instructor.findMany({
-      where: { schoolId: actor.schoolId, ...(includeInactive ? {} : { isActive: true }) },
+      where: { schoolId: actor.schoolId, deletedAt: null, ...(includeInactive ? {} : { isActive: true }) },
       include: this.include(),
       orderBy: [{ isActive: 'desc' }, { user: { firstName: 'asc' } }],
     });
@@ -64,7 +64,7 @@ export class InstructorsService {
       where: { userId: actor.id },
       include: this.include(),
     });
-    return row && row.schoolId === actor.schoolId ? toInstructorDto(row) : null;
+    return row && row.schoolId === actor.schoolId && !row.deletedAt ? toInstructorDto(row) : null;
   }
 
   /** Staff accounts that could be made instructors (no profile yet, not learners). */
@@ -73,7 +73,8 @@ export class InstructorsService {
     return this.prisma.user.findMany({
       where: {
         schoolId: actor.schoolId,
-        instructor: null,
+        OR: [{ instructor: null }, { instructor: { deletedAt: { not: null } } }],
+        deletedAt: null,
         status: { in: ['ACTIVE', 'INVITED'] },
         roles: { none: { role: { key: ROLE_KEYS.LEARNER } } },
       },
@@ -92,7 +93,11 @@ export class InstructorsService {
     if (user.roles.some((r) => r.role.key === ROLE_KEYS.LEARNER)) {
       throw new BadRequestException('A learner account cannot be an instructor');
     }
-    if (user.instructor) throw new ConflictException('This person already has an instructor profile');
+    if (user.instructor && !user.instructor.deletedAt) {
+      throw new ConflictException('This person already has an instructor profile');
+    }
+    if (user.deletedAt) throw new NotFoundException('User not found');
+    const previous = user.instructor;
     const classes = await this.resolveClasses(input.vehicleClasses);
     const school = await this.prisma.school.findUniqueOrThrow({ where: { id: actor.schoolId } });
     const hours =
@@ -104,19 +109,39 @@ export class InstructorsService {
       }));
 
     const created = await this.prisma.$transaction(async (tx) => {
-      const instructor = await tx.instructor.create({
-        data: {
-          schoolId: actor.schoolId,
-          userId: user.id,
-          licenceNo: input.licenceNo ?? null,
-          licenceExpiry: toDate(input.licenceExpiry),
-          instructorLicenceNo: input.instructorLicenceNo ?? null,
-          instructorLicenceExpiry: toDate(input.instructorLicenceExpiry),
-          notes: input.notes ?? null,
-          vehicleClasses: { create: classes.map((c) => ({ vehicleClassId: c.id })) },
-          workingHours: { create: hours },
-        },
-      });
+      const profile = {
+        licenceNo: input.licenceNo ?? null,
+        licenceExpiry: toDate(input.licenceExpiry),
+        instructorLicenceNo: input.instructorLicenceNo ?? null,
+        instructorLicenceExpiry: toDate(input.instructorLicenceExpiry),
+        notes: input.notes ?? null,
+      };
+      // A deleted profile is brought back (one profile per user; past lessons point at it).
+      if (previous) {
+        await tx.instructorVehicleClass.deleteMany({ where: { instructorId: previous.id } });
+        await tx.instructorWorkingHours.deleteMany({ where: { instructorId: previous.id } });
+        await tx.instructorLeave.deleteMany({ where: { instructorId: previous.id } });
+      }
+      const instructor = previous
+        ? await tx.instructor.update({
+            where: { id: previous.id },
+            data: {
+              ...profile,
+              isActive: true,
+              deletedAt: null,
+              vehicleClasses: { create: classes.map((c) => ({ vehicleClassId: c.id })) },
+              workingHours: { create: hours },
+            },
+          })
+        : await tx.instructor.create({
+            data: {
+              schoolId: actor.schoolId,
+              userId: user.id,
+              ...profile,
+              vehicleClasses: { create: classes.map((c) => ({ vehicleClassId: c.id })) },
+              workingHours: { create: hours },
+            },
+          });
       await this.audit.record(
         {
           action: 'instructor.created',
@@ -248,6 +273,35 @@ export class InstructorsService {
     return this.get(id);
   }
 
+  /**
+   * Deletes the instructor profile (not the staff account). They disappear from the
+   * instructor list and booking screens; past lessons keep their name. Refused while they
+   * still have future lessons. Adding them as an instructor again brings the profile back.
+   */
+  async remove(id: string) {
+    const current = await this.findInSchool(id);
+    const upcoming = await this.prisma.booking.count({
+      where: { instructorId: id, status: { in: ['CONFIRMED', 'REQUESTED'] }, startAt: { gte: new Date() } },
+    });
+    if (upcoming > 0) {
+      throw new ConflictException(
+        `${current.user.firstName} has ${upcoming} upcoming lesson${upcoming === 1 ? '' : 's'}. Move them to another instructor or cancel them first.`,
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.instructor.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      await this.audit.record(
+        {
+          action: 'instructor.deleted',
+          entityType: 'instructor',
+          entityId: id,
+          before: { userId: current.userId, name: `${current.user.firstName} ${current.user.lastName}` },
+        },
+        tx,
+      );
+    });
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   /** Only current and future leave is returned. */
@@ -261,7 +315,7 @@ export class InstructorsService {
   private async findInSchool(id: string): Promise<InstructorRow> {
     const actor = this.auth.requireUser();
     const row = await this.prisma.instructor.findFirst({
-      where: { id, schoolId: actor.schoolId },
+      where: { id, schoolId: actor.schoolId, deletedAt: null },
       include: this.include(),
     });
     if (!row) throw new NotFoundException('Instructor not found');

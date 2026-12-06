@@ -20,10 +20,12 @@ import {
   type ProgressResult,
   type StudyCourseDetail,
 } from "@/lib/learning";
+import { useT, type Translate } from "@/lib/i18n";
 
 export default function StudyCoursePage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
+  const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const course = useQuery({
     queryKey: ["my-course", id],
@@ -34,7 +36,7 @@ export default function StudyCoursePage() {
   if (course.isError) {
     return (
       <>
-        <BackLink />
+        <BackLink t={t} />
         <FormError messages={[course.error.message]} />
       </>
     );
@@ -75,7 +77,7 @@ export default function StudyCoursePage() {
       };
     });
     if (result.justCompleted) {
-      toast.success(`“${lesson.title}” finished`);
+      toast.success(t("course.lessonDone", { title: lesson.title }));
       queryClient.invalidateQueries({ queryKey: ["my-courses"] });
     }
     return result.accepted;
@@ -87,19 +89,20 @@ export default function StudyCoursePage() {
 
   return (
     <>
-      <BackLink />
+      <BackLink t={t} />
       <div className="mb-4">
         <h1 className="text-xl font-semibold tracking-tight">{c.title}</h1>
         <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-          <ProgressBar percent={c.percent} label="Course progress" />
+          <ProgressBar percent={c.percent} label={t("course.progress")} />
           <span>
-            {c.completedLessons} of {c.countedLessons} finished{c.completed ? " 🎉" : ""}
+            {t("course.done", { done: c.completedLessons, total: c.countedLessons })}
+            {c.completed ? " 🎉" : ""}
           </span>
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-        <section aria-label="Video" className="min-w-0">
+        <section aria-label={t("course.video")} className="-mx-3 min-w-0 sm:mx-0">
           {lesson ? (
             <>
               <YouTubePlayer
@@ -109,33 +112,36 @@ export default function StudyCoursePage() {
                 startSeconds={resumeAt}
                 onProgress={report}
               />
-              <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+              <div className="mt-3 flex flex-wrap items-start justify-between gap-3 px-3 sm:px-0">
                 <div className="min-w-0">
                   <h2 className="font-medium">
                     {index + 1}. {lesson.title}
                   </h2>
                   <p className="text-sm text-muted-foreground">
                     {lesson.progress.completedAt
-                      ? "Finished"
-                      : `Watched ${Math.min(100, Math.floor((lesson.progress.watchedSeconds / lesson.durationSeconds) * 100))} % · finish by watching ${COMPLETION_PERCENT} %`}
+                      ? t("courses.finished")
+                      : t("course.watched", {
+                          p: Math.min(100, Math.floor((lesson.progress.watchedSeconds / lesson.durationSeconds) * 100)),
+                          need: COMPLETION_PERCENT,
+                        })}
                   </p>
                 </div>
                 {next ? (
-                  <Button variant="outline" onClick={() => setSelectedId(next.id)}>
-                    Next video <ChevronRight />
+                  <Button variant="outline" className="w-full sm:w-auto" onClick={() => setSelectedId(next.id)}>
+                    {t("course.next")} <ChevronRight />
                   </Button>
                 ) : null}
               </div>
-              {lesson.description ? <p className="mt-3 text-sm whitespace-pre-wrap">{lesson.description}</p> : null}
+              {lesson.description ? <p className="mt-3 px-3 text-sm whitespace-pre-wrap sm:px-0">{lesson.description}</p> : null}
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">This course has no videos yet.</p>
+            <p className="px-3 text-sm text-muted-foreground sm:px-0">{t("course.noVideos")}</p>
           )}
         </section>
 
-        <nav aria-label="Videos in this course">
+        <nav aria-label={t("course.videoList")}>
           <p className="mb-2 text-sm text-muted-foreground">
-            {c.lessonCount} videos · {formatLength(c.totalSeconds)}
+            {t(c.lessonCount === 1 ? "courses.videos.one" : "courses.videos.other", { n: c.lessonCount })} · {formatLength(c.totalSeconds)}
           </p>
           <ol className="grid gap-1">
             {c.lessons.map((l, i) => {
@@ -148,12 +154,12 @@ export default function StudyCoursePage() {
                     onClick={() => setSelectedId(l.id)}
                     aria-current={l.id === currentId ? "true" : undefined}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                      "flex min-h-12 w-full items-start gap-2 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
                       l.id === currentId && "bg-accent",
                     )}
                   >
                     {done ? (
-                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Finished" />
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label={t("courses.finished")} />
                     ) : (
                       <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                     )}
@@ -163,8 +169,8 @@ export default function StudyCoursePage() {
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {formatDuration(l.durationSeconds)}
-                        {!done && watched > 0 ? ` · ${watched} % watched` : ""}
-                        {!l.isRequired ? " · optional" : ""}
+                        {!done && watched > 0 ? ` · ${t("course.watchedShort", { p: watched })}` : ""}
+                        {!l.isRequired ? ` · ${t("course.optional")}` : ""}
                       </span>
                     </span>
                   </button>
@@ -178,10 +184,10 @@ export default function StudyCoursePage() {
   );
 }
 
-function BackLink() {
+function BackLink({ t }: { t: Translate }) {
   return (
-    <Link href="/portal/courses" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="size-4" aria-hidden /> My courses
+    <Link href="/portal/courses" className="mb-3 inline-flex min-h-10 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="size-4" aria-hidden /> {t("nav.courses")}
     </Link>
   );
 }

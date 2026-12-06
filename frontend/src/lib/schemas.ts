@@ -23,10 +23,16 @@ export type SetPassword = z.infer<typeof setPasswordSchema>;
 
 /** Only same-site relative paths are allowed as redirect targets after login. */
 export function safeNext(next: string | null | undefined, fallback: string): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/auth")) {
+  // Browsers read "\" as "/" and drop tabs/newlines, so "/\evil.com" or "/<tab>/evil.com" would leave the site.
+  if (!next || !next.startsWith("/") || /[\\\s]/.test(next)) return fallback;
+  let url: URL;
+  try {
+    url = new URL(next, "http://same.origin");
+  } catch {
     return fallback;
   }
-  return next;
+  if (url.origin !== "http://same.origin" || url.pathname.startsWith("/auth")) return fallback;
+  return url.pathname + url.search + url.hash;
 }
 
 /** Where a user lands after signing in. */

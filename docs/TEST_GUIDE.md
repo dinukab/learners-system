@@ -66,11 +66,17 @@ Signed in as: **admin** · Menu: **Administration → School settings**
 
 Signed in as: **admin** · Menu: **Administration**
 
-- [ ] **Staff & users → Invite a staff member.** Use your own second email, give them the **Receptionist** role, and send. They show as **Invited**.
-- [ ] Open the invitation link (backend terminal or email), set a password, and sign in as that person. Their menu shows only receptionist items: no Payments recording, Reports, Settings or Roles.
+- [ ] **Staff & users → Add staff member.** Enter a name and an email, give them the **Receptionist** role, keep **Set a password now**, press **Generate**, then **Create account**. The "Account ready" box shows the email and password; **Copy details** copies them.
+- [ ] Sign in as that person in the private window with those details. Their menu shows only receptionist items: no Payments recording, Reports, Settings or Roles.
+- [ ] Try a weak password (e.g. `abc`) when adding someone. It's refused with a clear message.
+- [ ] *(Optional)* Add another person with **Email an invitation**. They show as **Invited**; the link is in the backend terminal or email.
 - [ ] Back as admin, open that person → change their roles → save. Their menu changes the next time they load a page.
-- [ ] **Deactivate** them. In their window, the next click signs them out.
-- [ ] **Roles & permissions → New role.** Create a test role with a few permissions and check it can be given to a person.
+- [ ] Open the person → **Set password** → generate a new one. Their open session is signed out; the old password no longer works and the new one does.
+- [ ] **Deactivate** them. In their window, the next click signs them out. **Reactivate** brings them back.
+- [ ] **Roles & permissions → New role.** Create a test role with a few permissions and give it to a person. **Delete role** is greyed out while someone has it.
+- [ ] Open that person → **Delete** → confirm. They disappear from Staff & users and can't sign in. Adding a new person with the **same email** now works. Past records still show their name.
+- [ ] Back in Roles & permissions, **Delete role** now works for the test role. System roles (Receptionist, Instructor…) have no delete button.
+- [ ] You can't delete yourself, and an instructor with upcoming lessons can't be deleted until those lessons are moved or cancelled.
 - [ ] **Audit log:** you see the actions above (invite, role change, deactivate) with who and when.
 
 ## 4. Instructors and vehicles
@@ -84,6 +90,15 @@ Signed in as: **admin** · Menu: **School → Instructors / Vehicles**
 - [ ] The vehicle list shows a warning for the expiring document.
 - [ ] Open the vehicle → **Maintenance log** → add a service record with cost, odometer and a "Next due" date. Then set **Status → In maintenance**, check it can't be booked, and set it back to **Available**.
 
+### Delete a vehicle or instructor (do this after section 6, once a lesson is booked)
+
+- [ ] Add a spare vehicle (e.g. `CAB-9999`), open it → **Delete** (top right) → confirm. It disappears from the vehicle list. Add `CAB-9999` again: the number is accepted.
+- [ ] Open `CAB-1234` (which has a booked lesson) → **Delete**. It is refused with "has 1 upcoming lesson… Move them to another vehicle or cancel them first".
+- [ ] Open an instructor with no upcoming lessons → **Delete** → confirm. They leave the instructor list, but their account is still under **Staff & users**, and old lessons still show their name.
+- [ ] **Instructors → Add instructor:** the same person is offered again. Adding them brings the profile back.
+- [ ] Try **Delete** on Ishan while he has a booked lesson. It is refused.
+- [ ] Sign in as **reception**: there is no Delete button on vehicles or instructors.
+
 ## 5. Register a learner (workflow 1)
 
 Signed in as: **reception** (or admin) · Menu: **School → Learners**
@@ -96,6 +111,15 @@ Signed in as: **reception** (or admin) · Menu: **School → Learners**
 - [ ] **Edit** a detail and save. **History** on the learner page shows the change.
 - [ ] **Change status:** Registered → **In training**.
 
+### Delete a learner
+
+- [ ] Register a spare learner (e.g. "Test Delete"). Signed in as **admin**, open them → **Delete** (top right) → read the message → **Delete**. They disappear from the learner list and search.
+- [ ] Register "Test Delete" again with the **same NIC**: it is accepted (the old registration number is not reused).
+- [ ] Add a fee to a learner, then try **Delete**: refused with "still owes money". Record the payment, then delete: it works, and the receipt is still under **Payments** with their name.
+- [ ] A learner with a booked lesson or a scheduled exam can't be deleted until it is cancelled or removed.
+- [ ] A learner who had their WhatsApp link open is signed out, and the link shows "This link no longer works".
+- [ ] Signed in as **reception**: there is no Delete button (only admins can delete learners).
+
 ### Give the learner portal access (WhatsApp link)
 
 - [ ] On the learner page, **Learner portal → Send portal link on WhatsApp**. WhatsApp opens (WhatsApp Web on a computer) to the learner's mobile number, with a ready message in Sinhala and English and their link. Press Send. Use your own mobile number on the test learner so it arrives on your phone.
@@ -107,6 +131,16 @@ Signed in as: **reception** (or admin) · Menu: **School → Learners**
 - [ ] Set a learner to **Withdrawn**. Their link stops working.
 - [ ] *(Optional)* For a learner with an email address, **Invite by email instead** still sends the old email invitation.
 - [ ] The learner portal has: Home, My courses, My schedule, Payments, Exams, My account. No staff pages are reachable. Typing `/dashboard` in the address bar shows "You don't have access".
+
+### Learner portal on a phone
+
+- [ ] Open the portal on a phone (or a narrow browser window). A tab bar sits at the bottom: Home, Courses, Lessons, Payments, Exams. Nothing needs sideways scrolling.
+- [ ] The portal opens in **Sinhala** the first time. Tap the language button (top right, 文A icon) → **English**, then **தமிழ்**. Every page changes language, and the choice is remembered after closing and reopening the link.
+- [ ] Tap the moon icon: the portal turns dark. Tap the sun: back to light.
+- [ ] Avatar → **My account** → **Settings** has the same language and Light / Dark / Same as phone choices as large buttons.
+- [ ] Open a course: the video fills the screen width, and the video list below is easy to tap.
+- [ ] Notifications (bell) open as a panel across the screen, not cut off at the side.
+- [ ] **Home (overview):** a blue banner with the Sonega car, "Hello, <name>". Below: **Your road to a licence** (7 steps from Registered to Licence, with "You are here" on the next step), **How to use this page** (6 cards you can swipe sideways on a phone), **Need help?** with Call and WhatsApp buttons for the school's phone number (set it in Settings → Details). The registration details are not shown to learners.
 
 ## 6. Book and run driving lessons (workflow 2)
 
@@ -219,6 +253,16 @@ Signed in as: **admin** (then **accounts** and **reception**) · Menu: **Insight
 
 - [ ] Open the site on a phone (trial site) or narrow the browser window. The menu collapses, tables scroll sideways, and dialogs fit the screen.
 - [ ] As **the learner** on a phone: watch a video, see the schedule, and open a receipt.
+
+### Install the portal as an app (trial site, HTTPS only)
+
+- [ ] **Android (Chrome):** open the learner's WhatsApp link. On **Home**, the blue card "Install the Sonega app" has an **Install** button. Tap it → Install. The Sonega icon appears on the home screen; it opens full-screen at Home, without the browser bar.
+- [ ] **iPhone (Safari):** open the link in Safari. The card says to tap **Share ↑ → Add to Home Screen**. Do it, then open the icon. The first time, the app asks for the link: in WhatsApp press and hold the message → **Copy**, then in the app tap **Paste the link**. After that it opens straight to Home.
+- [ ] Close the card with **×**: it stays hidden for 14 days. The same card is always on **My account** until the app is installed.
+- [ ] Sessions end after a day without use. Open the installed app after that: it signs the learner back in by itself (the link is remembered on the phone).
+- [ ] Turn on airplane mode and open a page in the app: a "You're offline" page (Sinhala, Tamil, English) with **Try again**, not the browser's error.
+- [ ] **Sign out** from the menu: the app shows "Open your page" and does **not** sign back in until the link is pasted again (for shared phones).
+- [ ] As staff, **Make a new link** for the learner: the old link stops working in the installed app too; it asks for the new link.
 
 ---
 

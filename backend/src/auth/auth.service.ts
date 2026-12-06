@@ -18,6 +18,7 @@ import { getRequestContext } from '../common/request-context';
 import { hashToken, normalizeEmail } from '../common/tokens';
 import { InvitationsService } from './invitations.service';
 import { authUserInclude, toAuthUser, type AuthUser } from './auth-user';
+import { LoginAttempts } from './login-attempts';
 
 const INACTIVE_MESSAGES = {
   SUSPENDED: 'Your account is suspended. Please contact the school.',
@@ -35,11 +36,13 @@ export class AuthService {
     private readonly invitations: InvitationsService,
     private readonly audit: AuditService,
     private readonly auth: AuthenticationContext,
+    private readonly attempts: LoginAttempts,
   ) {}
 
   /** FR-USER-04/05. Unknown email and wrong password answer the same, in the same time. */
   async login(emailInput: string, password: string) {
     const email = normalizeEmail(emailInput);
+    this.attempts.assertNotLocked(email);
     const found = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true, schoolId: true, passwordHash: true, status: true },
@@ -47,6 +50,7 @@ export class AuthService {
     // verify() checks a dummy hash when there is no user or no password yet.
     const valid = await this.hasher.verify(password, found?.passwordHash);
     if (!valid || !found) {
+      this.attempts.recordFailure(email);
       if (found) {
         await this.audit.record({
           action: 'auth.login_failed',
@@ -58,6 +62,7 @@ export class AuthService {
       }
       throw new UnauthorizedException('Invalid email or password');
     }
+    this.attempts.clear(email);
     if (found.status === 'SUSPENDED' || found.status === 'DEACTIVATED') {
       throw new ForbiddenException(INACTIVE_MESSAGES[found.status]);
     }
@@ -163,6 +168,8 @@ export class AuthService {
       school: {
         id: user.school.id,
         name: user.school.name,
+        // For "call the office" buttons in the learner portal.
+        phone: user.school.phone,
         timezone: user.school.timezone,
         currency: user.school.currency,
         lessonMinutes: user.school.lessonMinutes,

@@ -137,6 +137,19 @@
 .font-si {
   font-family: var(--font-sinhala), "Iskoola Pota", "Nirmala UI", sans-serif;
 }
+.font-ta {
+  font-family: var(--font-tamil), "Latha", "Nirmala UI", sans-serif;
+}
+/* Learner portal in Sinhala or Tamil: Latin text keeps Geist, the script falls through to Noto.
+   These scripts need a little more line height to stay readable. */
+html:lang(si) body {
+  font-family: var(--font-sans), var(--font-sinhala), "Iskoola Pota", "Nirmala UI", sans-serif;
+  line-height: 1.6;
+}
+html:lang(ta) body {
+  font-family: var(--font-sans), var(--font-tamil), "Latha", "Nirmala UI", sans-serif;
+  line-height: 1.6;
+}
 
 @media print {
   .no-print {

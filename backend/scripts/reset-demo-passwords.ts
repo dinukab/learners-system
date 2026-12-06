@@ -3,6 +3,7 @@
 import 'dotenv/config';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaPg } from '@prisma/adapter-pg';
+import '../src/prisma/network';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 const password = process.env.SEED_PASSWORD ?? 'Password123';

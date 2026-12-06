@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PermissionGate } from "@/components/permission-gate";
 import { FormError } from "@/components/form-field";
 import { VehicleStatusBadge } from "@/components/vehicle-status-badge";
+import { DeleteRecordButton } from "@/components/delete-record-button";
 import { useCan, useMe } from "@/hooks/use-me";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -63,6 +64,18 @@ function VehicleDetail() {
         <span className="text-sm text-muted-foreground">
           {v.make} {v.model} · class {v.vehicleClass.code}
         </span>
+        {manage ? (
+          <div className="ml-auto">
+            <DeleteRecordButton
+              path={`/vehicles/${v.id}`}
+              title={`Delete ${v.registrationNo}?`}
+              description="The vehicle is removed from the vehicle list and can't be booked. Past lessons still show it, and the registration number can be added again later. A vehicle with upcoming lessons can't be deleted: move or cancel those lessons first. This can't be undone."
+              successMessage={`${v.registrationNo} deleted`}
+              backTo="/dashboard/vehicles"
+              invalidate={[["vehicles"], ["availability"]]}
+            />
+          </div>
+        ) : null}
       </div>
       {v.warnings.length > 0 ? (
         <ul className="mb-4 grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">

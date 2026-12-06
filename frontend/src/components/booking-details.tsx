@@ -24,7 +24,6 @@ import { useNow } from "@/hooks/use-now";
 import { api, ApiError } from "@/lib/api";
 import {
   ATTENDANCE_LABELS,
-  BOOKING_STATUS_LABELS,
   BOOKING_STATUS_STYLES,
   FEEDBACK_SKILLS,
   formatLongDate,
@@ -35,11 +34,13 @@ import {
   type Booking,
 } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 export function BookingStatusPill({ status }: { status: Booking["status"] }) {
+  const t = useT();
   return (
     <span className={cn("inline-flex rounded-md border px-1.5 py-0.5 text-xs font-medium", BOOKING_STATUS_STYLES[status])}>
-      {BOOKING_STATUS_LABELS[status]}
+      {t(`booking.${status}`)}
     </span>
   );
 }

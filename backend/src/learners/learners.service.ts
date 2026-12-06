@@ -96,7 +96,7 @@ export class LearnersService {
 
   async list(query: ListLearners) {
     const actor = this.auth.requireUser();
-    const and: Prisma.LearnerWhereInput[] = [{ schoolId: actor.schoolId }];
+    const and: Prisma.LearnerWhereInput[] = [{ schoolId: actor.schoolId, deletedAt: null }];
     if (query.status) and.push({ status: query.status });
     if (query.year) and.push({ registrationYear: query.year });
     if (query.district) and.push({ district: query.district });
@@ -128,7 +128,7 @@ export class LearnersService {
           ? [{ createdAt: query.order }]
           : [{ registrationYear: query.order }, { registrationSeq: query.order }];
 
-    const [rows, total] = await this.prisma.$transaction([
+    const [rows, total] = await Promise.all([
       this.prisma.learner.findMany({ where, orderBy, ...skipTake(query), include: learnerInclude }),
       this.prisma.learner.count({ where }),
     ]);
@@ -149,7 +149,7 @@ export class LearnersService {
   async mine() {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { userId: actor.id, schoolId: actor.schoolId },
+      where: { userId: actor.id, schoolId: actor.schoolId, deletedAt: null },
       include: learnerInclude,
     });
     if (!learner) throw new NotFoundException('No learner record is linked to your account');
@@ -173,6 +173,7 @@ export class LearnersService {
     const candidates = await this.prisma.learner.findMany({
       where: {
         schoolId: actor.schoolId,
+        deletedAt: null,
         OR: or,
         ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
       },
@@ -398,6 +399,65 @@ export class LearnersService {
     return this.get(id);
   }
 
+  /**
+   * Deletes a learner. They disappear from lists, search, bookings, fees and reports, and
+   * lose portal access; receipts and lesson history keep their name, and their NIC/email can
+   * be registered again. Refused while lessons or exams are coming up or money is owed either way.
+   */
+  async remove(id: string) {
+    const learner = await this.findInSchool(id);
+    const now = new Date();
+    const today = new Date(now.toISOString().slice(0, 10));
+    const [lessons, exams, charged, paid, adjusted] = await Promise.all([
+      this.prisma.booking.count({
+        where: { learnerId: id, status: { in: ['CONFIRMED', 'REQUESTED'] }, endAt: { gt: now } },
+      }),
+      this.prisma.exam.count({ where: { learnerId: id, result: 'SCHEDULED', examDate: { gte: today } } }),
+      this.prisma.charge.aggregate({ where: { learnerId: id, voidedAt: null }, _sum: { amountCents: true } }),
+      this.prisma.payment.aggregate({ where: { learnerId: id }, _sum: { amountCents: true } }),
+      this.prisma.paymentAdjustment.aggregate({ where: { payment: { learnerId: id } }, _sum: { amountCents: true } }),
+    ]);
+    const plural = (n: number, word: string) => `${n} upcoming ${word}${n === 1 ? '' : 's'}`;
+    if (lessons > 0 || exams > 0) {
+      const what = [lessons ? plural(lessons, 'lesson') : null, exams ? plural(exams, 'exam') : null].filter(Boolean).join(' and ');
+      throw new ConflictException(`${learner.nameWithInitials} has ${what}. Cancel or remove them first.`);
+    }
+    const balance =
+      (charged._sum.amountCents ?? 0) - (paid._sum.amountCents ?? 0) + (adjusted._sum.amountCents ?? 0);
+    if (balance !== 0) {
+      throw new ConflictException(
+        balance > 0
+          ? `${learner.nameWithInitials} still owes money. Record the payment or void the fee first.`
+          : `${learner.nameWithInitials} has money in credit. Refund it first.`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.learner.update({ where: { id }, data: { deletedAt: now } });
+      await tx.portalLink.updateMany({ where: { learnerId: id, revokedAt: null }, data: { revokedAt: now } });
+      if (learner.userId) {
+        await tx.user.update({
+          where: { id: learner.userId },
+          data: { status: 'DEACTIVATED', deletedAt: now, email: null, passwordHash: null },
+        });
+        await tx.invitation.updateMany({
+          where: { userId: learner.userId, acceptedAt: null, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+      await this.audit.record(
+        {
+          action: 'learner.deleted',
+          entityType: 'learner',
+          entityId: id,
+          before: { registrationNo: learner.registrationNo, fullName: learner.fullName, status: learner.status },
+        },
+        tx,
+      );
+    });
+    if (learner.userId) await this.sessions.revokeAll(learner.userId);
+  }
+
   /** Creates the portal account (or resends a pending invitation). */
   async invitePortal(id: string) {
     const actor = this.auth.requireUser();
@@ -476,7 +536,7 @@ export class LearnersService {
   private async findInSchool(id: string): Promise<LearnerRow> {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { id, schoolId: actor.schoolId },
+      where: { id, schoolId: actor.schoolId, deletedAt: null },
       include: learnerInclude,
     });
     if (!learner) throw new NotFoundException('Learner not found');
@@ -502,7 +562,7 @@ export class LearnersService {
     const notSelf = excludeId ? { id: { not: excludeId } } : {};
     if (nic) {
       const found = await this.prisma.learner.findFirst({
-        where: { schoolId, nic, ...notSelf },
+        where: { schoolId, nic, deletedAt: null, ...notSelf },
         select: { registrationNo: true, fullName: true },
       });
       if (found) {
@@ -513,7 +573,7 @@ export class LearnersService {
     }
     if (email) {
       const found = await this.prisma.learner.findFirst({
-        where: { schoolId, email, ...notSelf },
+        where: { schoolId, email, deletedAt: null, ...notSelf },
         select: { registrationNo: true, fullName: true },
       });
       if (found) {

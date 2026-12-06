@@ -78,6 +78,7 @@ export class RolesService {
     if (role.isSystem && input.name !== undefined && input.name !== role.name) {
       throw new BadRequestException('System roles cannot be renamed');
     }
+    this.assertWithinActor(role);
     const permissionIds =
       input.permissions !== undefined ? await this.permissionIds(input.permissions) : undefined;
 
@@ -115,6 +116,7 @@ export class RolesService {
     const role = await this.prisma.role.findUnique({ where: { id }, include: roleInclude });
     if (!role) throw new NotFoundException('Role not found');
     if (role.isSystem) throw new BadRequestException('System roles cannot be deleted');
+    this.assertWithinActor(role);
     if (role._count.users > 0) {
       throw new ConflictException('Remove this role from all users before deleting it');
     }
@@ -125,6 +127,15 @@ export class RolesService {
         tx,
       );
     });
+  }
+
+  /** A role holding permissions the actor lacks is above them: they can't edit or delete it. */
+  private assertWithinActor(role: { permissions: { permission: { key: string } }[] }) {
+    const actor = this.auth.requireUser();
+    if (actor.isSuperAdmin) return;
+    if (role.permissions.some((p) => !actor.permissions.includes(p.permission.key as PermissionKey))) {
+      throw new ForbiddenException('You cannot change a role that has more permissions than you have');
+    }
   }
 
   /** Permission ids for the given keys; the caller cannot grant what they don't hold. */

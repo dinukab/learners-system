@@ -75,7 +75,7 @@ export class ExamsService {
   async mine() {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { userId: actor.id, schoolId: actor.schoolId },
+      where: { userId: actor.id, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true },
     });
     if (!learner) throw new NotFoundException('No learner record is linked to your account');
@@ -361,7 +361,7 @@ export class ExamsService {
   private async findLearner(id: string) {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { id, schoolId: actor.schoolId },
+      where: { id, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true, schoolId: true, status: true, vehicleClasses: { select: { vehicleClassId: true } } },
     });
     if (!learner) throw new NotFoundException('Learner not found');

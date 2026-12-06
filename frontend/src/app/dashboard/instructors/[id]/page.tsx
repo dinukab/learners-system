@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PermissionGate } from "@/components/permission-gate";
 import { FormError } from "@/components/form-field";
 import { ClassPicker } from "@/components/class-picker";
+import { DeleteRecordButton } from "@/components/delete-record-button";
 import { useCan, useMe } from "@/hooks/use-me";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -66,6 +67,18 @@ function InstructorDetail() {
         <h1 className="text-xl font-semibold tracking-tight">{fullName(i)}</h1>
         {!i.isActive ? <Badge variant="secondary">Inactive</Badge> : null}
         <span className="text-sm text-muted-foreground">{i.email}</span>
+        {manage ? (
+          <div className="ml-auto">
+            <DeleteRecordButton
+              path={`/instructors/${i.id}`}
+              title={`Remove ${fullName(i)} as an instructor?`}
+              description="They are removed from the instructor list and can't be booked for lessons. Their staff account stays (delete that from Staff & users if needed), and past lessons still show their name. An instructor with upcoming lessons can't be removed: move or cancel those lessons first. You can add them as an instructor again later."
+              successMessage={`${fullName(i)} removed from instructors`}
+              backTo="/dashboard/instructors"
+              invalidate={[["instructors"], ["instructor-candidates"], ["availability"]]}
+            />
+          </div>
+        ) : null}
       </div>
       {!i.hasInstructorRole ? (
         <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">

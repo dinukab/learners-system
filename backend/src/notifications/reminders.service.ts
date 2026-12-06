@@ -177,6 +177,7 @@ export class RemindersService {
     const vehicles = await this.prisma.vehicle.findMany({
       where: {
         schoolId: school.id,
+        deletedAt: null,
         status: { not: 'RETIRED' },
         OR: [
           { insuranceExpiry: { lte: limit } },
@@ -233,6 +234,7 @@ export class RemindersService {
       where: {
         schoolId: school.id,
         isActive: true,
+        deletedAt: null,
         OR: [{ licenceExpiry: { lte: limit } }, { instructorLicenceExpiry: { lte: limit } }],
       },
       select: {
@@ -287,7 +289,7 @@ export class RemindersService {
       JOIN c ON c.learner_id = l.id AND c.overdue
       LEFT JOIN p ON p.learner_id = l.id
       LEFT JOIN a ON a.learner_id = l.id
-      WHERE l.school_id = ${school.id}::uuid AND l.user_id IS NOT NULL AND l.status <> 'WITHDRAWN'
+      WHERE l.school_id = ${school.id}::uuid AND l.user_id IS NOT NULL AND l.status <> 'WITHDRAWN' AND l.deleted_at IS NULL
         AND c.total - COALESCE(p.total, 0) + COALESCE(a.total, 0) > 0`;
     const week = isoWeek(today);
     let sent = 0;

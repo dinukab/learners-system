@@ -30,27 +30,30 @@ import {
 import type { Learner } from "@/lib/learners";
 import { todayIn } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 export function ExamResultPill({ result }: { result: ExamResult }) {
+  const t = useT();
   return (
     <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium", EXAM_RESULT_STYLES[result])}>
-      {EXAM_RESULT_LABELS[result]}
+      {t(`examResult.${result}`)}
     </span>
   );
 }
 
 export function ReadinessList({ items }: { items: ReadinessItem[] }) {
+  const t = useT();
   return (
     <ul className="grid gap-1.5 text-sm">
       {items.map((r) => (
         <li key={r.key} className="flex items-start gap-2">
           {r.done ? (
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Done" />
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label={t("ready.done")} />
           ) : (
-            <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Not yet" />
+            <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label={t("ready.notYet")} />
           )}
           <span>
-            {r.label}
+            {t(`ready.${r.key}`)}
             <span className="block text-xs text-muted-foreground">{r.detail}</span>
           </span>
         </li>

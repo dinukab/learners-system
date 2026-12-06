@@ -17,6 +17,7 @@ Browser ──HTTPS──▶ Vercel (Next.js, frontend/)
 - The API refuses state-changing requests from any other origin (CSRF) and allows CORS only for `FRONTEND_URL`.
 - Database migrations run automatically before each API deploy (`railway.json` → `preDeployCommand`).
 - Reminders and the email queue run inside the API process every 15 minutes and every 30 seconds.
+- **Speed: the API and the database must be in the same region.** A page needs a handful of database queries, and each one waits for a round trip. From Sri Lanka to Neon in `us-east-2` that is about 300 ms per query, so a page takes 1–3 s. Within one region a query takes a few milliseconds. Put the Railway service in the Neon project's region (or create both in Singapore, `ap-southeast-1` / `asia-southeast1`, the closest to Sri Lanka). Users' distance to the site matters much less: their browser makes one round trip per request.
 
 ## Accounts used
 
@@ -113,3 +114,12 @@ To switch the live site over, point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` i
 - Passwords use scrypt. Sessions are stored server-side and revocable (Users → deactivate ends them at once).
 - Sign-in, forgot-password and the API in general are rate-limited per client IP.
 - API docs (Swagger) are served only in development.
+- **Login lockout:** 5 wrong passwords for one email within 15 minutes lock that email for 15 minutes (HTTP 429). Unknown emails behave the same, so the lock reveals nothing. The counter lives in API memory: it is per instance and a restart clears it.
+- **Who can manage whom:** a staff member with *user.manage* or *role.manage* cannot reset the password of, suspend, delete or change the roles of an account that has permissions they don't have, and cannot edit or delete a role above their own permissions. Only a Super Admin can touch a Super Admin.
+- **Lessons:** a custom role with *attendance.record* but no *booking.read* sees only that instructor's own lessons. The built-in Instructor role has *booking.read* and sees the school calendar by design.
+- **Browser headers (frontend):** CSP `frame-ancestors 'none'` + `X-Frame-Options: DENY` (no clickjacking), `nosniff`, `strict-origin-when-cross-origin` referrer, a locked-down `Permissions-Policy`, HSTS in production, no `X-Powered-By`. Portal sign-in links (`/p/…`) are sent with `no-referrer` and `no-store`. The API sets its own security headers and CSRF protection, and only accepts browser calls from `FRONTEND_URL`.
+- **Redirects after sign-in** only go to paths on this site (`?next=` cannot send people to another domain).
+- **Portal links are bearer secrets.** Anyone with a learner's link can open their portal, so staff send it only to the learner's own WhatsApp. The token is stored as-is in the database so staff can copy it again; whoever can read the database can read the links. If a link leaks, open the learner, then **Learner portal → Make a new link**: the old link stops working at once. Send the new one. The installed app (PWA) also keeps the link in the phone's browser storage so it can sign the learner back in when a session ends; signing out from the app's menu erases it, and a replaced link is erased the first time it fails.
+- **Installable portal (PWA):** `app/manifest.ts`, icons in `public/icons/`, and `public/sw.js`. The service worker caches only build files and icons, never `/api` responses (personal data), and it is registered only in production builds. Installing needs HTTPS (Vercel provides it); it cannot be tried over plain `http://` from another device on the LAN. To ship a service-worker change, raise `VERSION` in `sw.js`.
+- **Known dependency advisory:** `npm audit` reports `effect` (ReDoS, GHSA-7589-6fvf-x4pw) via the `prisma` CLI. It is a build/migration tool and is not run with user input at runtime; the suggested fix downgrades Prisma to v6 (breaking), so it is accepted until Prisma publishes a patched release. The frontend has no advisories.
+- **Before go-live:** change every demo password (the seed uses `Password123`), remove or deactivate the demo accounts you don't need, and keep the Super Admin account for the owner only.

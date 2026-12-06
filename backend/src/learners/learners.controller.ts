@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { RequirePermission, RequireAnyPermission } from '../rbac/require-permission.decorator';
 import { LearnersService } from './learners.service';
@@ -85,6 +85,14 @@ export class LearnersController {
     @Body({ schema: changeStatusSchema }) body: ChangeLearnerStatus,
   ) {
     return this.learners.changeStatus(id, body);
+  }
+
+  /** Admins (withdraw permission) only; refused while lessons, exams or money are outstanding. */
+  @Delete('learners/:id')
+  @HttpCode(204)
+  @RequirePermission('learner.deactivate')
+  async remove(@Param('id', { schema: uuid }) id: string) {
+    await this.learners.remove(id);
   }
 
   @Post('learners/:id/portal-invite')

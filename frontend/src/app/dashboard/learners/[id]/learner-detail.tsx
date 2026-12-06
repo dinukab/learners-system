@@ -26,6 +26,7 @@ import { LearnerAccount } from "@/components/learner-account";
 import { LearnerExams } from "@/components/learner-exams";
 import { LearnerPortalCard } from "@/components/learner-portal-card";
 import { useCan, useMe } from "@/hooks/use-me";
+import { DeleteRecordButton } from "@/components/delete-record-button";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, humanize } from "@/lib/format";
 import {
@@ -90,6 +91,28 @@ export function LearnerDetail({ id }: { id: string }) {
                 <Pencil /> Edit
               </Button>
             </>
+          ) : null}
+          {can("learner.deactivate") ? (
+            <DeleteRecordButton
+              size="default"
+              path={`/learners/${l.id}`}
+              title={`Delete ${l.nameWithInitials} (${l.registrationNo})?`}
+              description={
+                <>
+                  The learner is removed from the learner list, search, bookings, fees and reports. Their WhatsApp
+                  link and portal account stop working. Receipts and past lessons keep their name, and the same
+                  NIC can be registered again later. Their registration number is not reused.
+                  <br />
+                  <br />
+                  You can&apos;t delete a learner who has upcoming lessons or exams, owes money, or has money in
+                  credit. This can&apos;t be undone. To only stop their training, use <strong>Change status →
+                  Withdrawn</strong> instead.
+                </>
+              }
+              successMessage={`${l.nameWithInitials} deleted`}
+              backTo="/dashboard/learners"
+              invalidate={[["learners"], ["balances"], ["dashboard"]]}
+            />
           ) : null}
         </div>
       </div>

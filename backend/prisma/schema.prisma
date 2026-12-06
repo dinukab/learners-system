@@ -7,6 +7,9 @@ generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
+  // Load `include`d relations in one query (JOINs) instead of one query per
+  // relation: with a distant database each query is a ~300 ms round trip.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -97,6 +100,9 @@ model User {
   status       UserStatus @default(INVITED)
   lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(3)
   lastLoginIp  String?    @map("last_login_ip")
+  /// Set when an admin deletes a staff member: hidden from lists, can't sign in,
+  /// email cleared so it can be reused. The row stays so history keeps their name.
+  deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz(3)
   createdById  String?    @map("created_by_id") @db.Uuid
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -325,6 +331,8 @@ model Learner {
   alQualification    String?  @map("al_qualification")
   occupation         String?
   notes              String?
+  /// Set when the learner is deleted. Kept so receipts and lesson history still show them.
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   /// Portal account (learner role), when one has been created.
   userId      String?  @unique @map("user_id") @db.Uuid
@@ -345,8 +353,10 @@ model Learner {
 
   @@unique([schoolId, registrationNo])
   @@unique([schoolId, registrationYear, registrationSeq])
-  @@unique([schoolId, nic])
-  @@unique([schoolId, email])
+  /// NIC and email are unique among learners that aren't deleted: partial unique indexes
+  /// ("learners_nic_active", "learners_email_active") from the learner_delete migration.
+  @@index([schoolId, nic])
+  @@index([schoolId, email])
   @@index([schoolId, status])
   @@index([schoolId, mobile])
   @@index([schoolId, dateOfBirth])
@@ -390,6 +400,8 @@ model Instructor {
   instructorLicenceExpiry DateTime? @map("instructor_licence_expiry") @db.Date
   isActive                Boolean   @default(true) @map("is_active")
   notes                   String?
+  /// Set when the profile is deleted. Kept so past lessons still show the instructor.
+  deletedAt               DateTime? @map("deleted_at") @db.Timestamptz(3)
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -472,6 +484,8 @@ model Vehicle {
   revenueLicenceExpiry DateTime?     @map("revenue_licence_expiry") @db.Date
   emissionTestExpiry   DateTime?     @map("emission_test_expiry") @db.Date
   notes                String?
+  /// Set when the vehicle is deleted. Kept so past lessons still show the vehicle.
+  deletedAt            DateTime?     @map("deleted_at") @db.Timestamptz(3)
   createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -480,7 +494,9 @@ model Vehicle {
   maintenance  VehicleMaintenance[]
   bookings     Booking[]
 
-  @@unique([schoolId, registrationNo])
+  /// Registration numbers are unique among vehicles that aren't deleted: a partial unique
+  /// index ("vehicles_registration_no_active") added in the vehicle_instructor_delete migration.
+  @@index([schoolId, registrationNo])
   @@index([schoolId, status])
   @@map("vehicles")
 }

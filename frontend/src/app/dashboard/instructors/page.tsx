@@ -140,7 +140,7 @@ function AddInstructorDialog({ onClose }: { onClose: () => void }) {
               ))}
             </select>
             {candidates.data?.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Everyone on the staff list is already an instructor. Invite staff first.</p>
+              <p className="text-xs text-muted-foreground">Everyone on the staff list is already an instructor. Add a staff member first (Staff &amp; users).</p>
             ) : null}
           </div>
           <ClassPicker label="Classes they teach" value={classes} onChange={setClasses} />

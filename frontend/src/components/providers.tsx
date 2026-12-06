@@ -11,7 +11,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 function onAuthError(error: unknown) {
   if (error instanceof ApiError && error.status === 401 && typeof window !== "undefined") {
     const path = window.location.pathname;
-    if (!path.startsWith("/auth")) {
+    if (path.startsWith("/portal")) {
+      // Learners come back in with the link remembered on the phone (see /p).
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/p");
+    } else if (!path.startsWith("/auth") && !path.startsWith("/p/") && path !== "/p") {
       const next = encodeURIComponent(path + window.location.search);
       // A full page load on purpose: it drops every cached query of the ended session.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination

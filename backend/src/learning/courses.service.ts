@@ -195,6 +195,7 @@ export class CoursesService {
     const learners = await this.prisma.learner.findMany({
       where: {
         schoolId: actor.schoolId,
+        deletedAt: null,
         status: { in: STUDY_STATUSES },
         userId: { not: null },
         ...(course.audience === 'VEHICLE_CLASSES'
@@ -339,6 +340,7 @@ export class CoursesService {
     const learners = await this.prisma.learner.findMany({
       where: {
         schoolId: actor.schoolId,
+        deletedAt: null,
         status: { in: STUDY_STATUSES },
         ...(course.audience === 'VEHICLE_CLASSES' ? { vehicleClasses: { some: { vehicleClassId: { in: classIds } } } } : {}),
       },

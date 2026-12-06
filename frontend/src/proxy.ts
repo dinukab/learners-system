@@ -18,6 +18,12 @@ export function proxy(request: NextRequest) {
     );
   }
 
+  // Learners (and the installed app, which starts at /portal) sign in with
+  // their personal link, not a password.
+  if (!hasSession && pathname.startsWith("/portal")) {
+    return NextResponse.redirect(new URL("/p", request.url));
+  }
+
   if (!hasSession) {
     const login = new URL("/auth/login", request.url);
     login.searchParams.set("next", pathname + search);

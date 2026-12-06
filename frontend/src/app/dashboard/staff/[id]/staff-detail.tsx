@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, LogOut, Mail, RotateCcw, UserX } from "lucide-react";
+import { ArrowLeft, Ban, KeyRound, LogOut, Mail, RotateCcw, Trash2, UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +17,16 @@ import { StatusBadge } from "@/components/status-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormError, FormField } from "@/components/form-field";
 import { RolePicker } from "@/components/role-picker";
+import { PasswordField } from "@/components/password-field";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { passwordProblem } from "@/lib/password";
 import { useCan, useMe } from "@/hooks/use-me";
 import { useRoles } from "@/hooks/use-roles";
 import { api, ApiError, qs } from "@/lib/api";
@@ -71,6 +81,9 @@ export function StaffDetail() {
   const { data: me } = useMe();
   const queryClient = useQueryClient();
   const [pendingAction, setPendingAction] = useState<StatusAction | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const router = useRouter();
 
   const user = useQuery({
     queryKey: ["users", id],
@@ -102,6 +115,20 @@ export function StaffDetail() {
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : "Something went wrong");
       setPendingAction(null);
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: () => api(`/users/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success("Staff member deleted");
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: ["roles"] });
+      router.replace("/dashboard/staff");
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Something went wrong");
+      setConfirmDelete(false);
     },
   });
 
@@ -152,11 +179,19 @@ export function StaffDetail() {
                   <RotateCcw /> Reactivate
                 </Button>
               ) : null}
+              {u.status === "ACTIVE" || u.status === "INVITED" ? (
+                <Button variant="outline" onClick={() => setPasswordOpen(true)}>
+                  <KeyRound /> Set password
+                </Button>
+              ) : null}
               {u.status !== "DEACTIVATED" ? (
-                <Button variant="destructive" onClick={() => setPendingAction("deactivate")}>
+                <Button variant="outline" onClick={() => setPendingAction("deactivate")}>
                   <UserX /> Deactivate
                 </Button>
               ) : null}
+              <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2 /> Delete
+              </Button>
             </>
           ) : null
         }
@@ -264,7 +299,110 @@ export function StaffDetail() {
           onConfirm={() => action.mutate(pendingAction)}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${fullName(u)}?`}
+        description="They are removed from the staff list, signed out everywhere, and can no longer sign in. Their email can be used for a new account. Past records (receipts, lessons, history) keep their name. This can't be undone."
+        confirmLabel="Delete"
+        destructive
+        pending={remove.isPending}
+        onConfirm={() => remove.mutate()}
+      />
+      {passwordOpen ? <SetPasswordDialog user={u} onClose={() => setPasswordOpen(false)} /> : null}
     </>
+  );
+}
+
+/** Admin sets a new password for someone (no email needed); they are signed out everywhere. */
+function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [done, setDone] = useState(false);
+  const problem = passwordProblem(password);
+
+  const save = useMutation({
+    mutationFn: () => api<UserSummary>(`/users/${user.id}/password`, { method: "POST", body: { password } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+      setDone(true);
+    },
+  });
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(`Email: ${user.email}
+Password: ${password}`);
+      toast.success("Sign-in details copied");
+    } catch {
+      toast.error("Could not copy. Select the details and copy them by hand.");
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{done ? "Password changed" : `Set a new password for ${user.firstName}`}</DialogTitle>
+          <DialogDescription>
+            {done
+              ? "Give them the new password. They were signed out everywhere and must sign in again."
+              : "Use this when they forgot their password. They’ll be signed out on every device."}
+          </DialogDescription>
+        </DialogHeader>
+        {done ? (
+          <dl className="grid grid-cols-[6rem_1fr] gap-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
+            <dt className="text-muted-foreground">Email</dt>
+            <dd className="font-medium break-all">{user.email}</dd>
+            <dt className="text-muted-foreground">Password</dt>
+            <dd className="font-mono font-medium">{password}</dd>
+          </dl>
+        ) : (
+          <form
+            id="set-password-form"
+            className="grid gap-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              setTouched(true);
+              if (!problem) save.mutate();
+            }}
+          >
+            <FormError messages={save.error instanceof ApiError ? save.error.messages : null} />
+            <PasswordField
+              label="New password"
+              name="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onGenerate={setPassword}
+              error={touched && problem ? problem : undefined}
+            />
+          </form>
+        )}
+        <DialogFooter>
+          {done ? (
+            <>
+              <Button variant="outline" onClick={copy}>
+                Copy details
+              </Button>
+              <Button onClick={onClose}>Done</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" form="set-password-form" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : "Set password"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

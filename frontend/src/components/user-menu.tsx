@@ -17,10 +17,13 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { api } from "@/lib/api";
 import { fullName, initials } from "@/lib/format";
 import type { Me } from "@/lib/types";
+import { useT } from "@/lib/i18n";
+import { forgetPortalLink } from "@/lib/pwa";
 
 export function UserMenu({ me, accountHref }: { me: Me; accountHref: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const t = useT();
 
   async function signOut() {
     try {
@@ -29,15 +32,21 @@ export function UserMenu({ me, accountHref }: { me: Me; accountHref: string }) {
       // Already signed out: carry on.
     }
     queryClient.clear();
-    toast.success("Signed out");
-    router.replace("/auth/login");
+    toast.success(t("menu.signedOut"));
+    if (window.location.pathname.startsWith("/portal")) {
+      // Signing out of the app on this phone: it must not sign straight back in.
+      forgetPortalLink();
+      router.replace("/p");
+    } else {
+      router.replace("/auth/login");
+    }
   }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="flex items-center gap-2 rounded-full p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Account menu"
+        aria-label={t("menu.account")}
       >
         <Avatar className="size-8">
           <AvatarFallback>{initials(me.user)}</AvatarFallback>
@@ -52,10 +61,10 @@ export function UserMenu({ me, accountHref }: { me: Me; accountHref: string }) {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => router.push(accountHref)}>
-          <UserCog /> My account
+          <UserCog /> {t("menu.myAccount")}
         </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onClick={signOut}>
-          <LogOut /> Sign out
+          <LogOut /> {t("menu.signOut")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

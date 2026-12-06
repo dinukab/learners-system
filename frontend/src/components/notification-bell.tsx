@@ -9,6 +9,7 @@ import { useNow } from "@/hooks/use-now";
 import { api } from "@/lib/api";
 import { timeAgo, type AppNotification, type NotificationList } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 const KEY = ["notifications"] as const;
 
@@ -17,6 +18,7 @@ export function NotificationBell({ className }: { className?: string } = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const now = useNow();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const list = useQuery({
@@ -65,7 +67,7 @@ export function NotificationBell({ className }: { className?: string } = {}) {
       <Button
         variant="ghost"
         size="icon"
-        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-label={unread ? t("notif.unread", { n: unread }) : t("notif.title")}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => {
@@ -84,20 +86,20 @@ export function NotificationBell({ className }: { className?: string } = {}) {
       {open ? (
         <div
           role="dialog"
-          aria-label="Notifications"
-          className="absolute right-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+          aria-label={t("notif.title")}
+          className="fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top))] z-50 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
         >
           <div className="flex items-center justify-between border-b px-3 py-2">
-            <p className="text-sm font-medium">Notifications</p>
+            <p className="text-sm font-medium">{t("notif.title")}</p>
             {unread ? (
               <Button size="sm" variant="ghost" disabled={markAll.isPending} onClick={() => markAll.mutate()}>
-                Mark all read
+                {t("notif.markAll")}
               </Button>
             ) : null}
           </div>
           {items.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">
-              {list.isPending ? "Loading…" : "Nothing yet. You’ll see lesson changes, reminders and alerts here."}
+              {list.isPending ? t("notif.loading") : t("notif.empty")}
             </p>
           ) : (
             <ul className="max-h-[70svh] divide-y overflow-y-auto">

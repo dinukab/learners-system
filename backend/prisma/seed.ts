@@ -8,6 +8,7 @@
 import 'dotenv/config';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaPg } from '@prisma/adapter-pg';
+import '../src/prisma/network';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { PERMISSIONS, ROLE_KEYS, SYSTEM_ROLES } from '../src/rbac/permissions';
 

@@ -74,6 +74,8 @@ export class BookingsService {
   async list(query: ListBookings) {
     const actor = this.auth.requireUser();
     let instructorId = query.instructorId;
+    // Without booking.read (attendance only), a user sees just their own lessons.
+    if (!actor.isSuperAdmin && !actor.permissions.includes('booking.read')) instructorId = 'me';
     if (instructorId === 'me') {
       const mine = await this.prisma.instructor.findUnique({ where: { userId: actor.id }, select: { id: true } });
       if (!mine) return [];
@@ -97,14 +99,20 @@ export class BookingsService {
   }
 
   async get(id: string) {
-    return toBookingDto(await this.findInSchool(id));
+    const actor = this.auth.requireUser();
+    const row = await this.findInSchool(id);
+    if (!actor.isSuperAdmin && !actor.permissions.includes('booking.read')) {
+      const mine = await this.prisma.instructor.findUnique({ where: { userId: actor.id }, select: { id: true } });
+      if (row.instructorId !== mine?.id) throw new NotFoundException('Lesson not found');
+    }
+    return toBookingDto(row);
   }
 
   /** A learner's lessons, newest first (staff view). */
   async forLearner(learnerId: string) {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { id: learnerId, schoolId: actor.schoolId },
+      where: { id: learnerId, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true },
     });
     if (!learner) throw new NotFoundException('Learner not found');
@@ -115,7 +123,7 @@ export class BookingsService {
   async mine() {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { userId: actor.id, schoolId: actor.schoolId },
+      where: { userId: actor.id, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true },
     });
     if (!learner) throw new NotFoundException('No learner record is linked to your account');
@@ -564,7 +572,7 @@ export class BookingsService {
 
     // Learner.
     const learner = await tx.learner.findFirst({
-      where: { id: b.learnerId, schoolId: b.schoolId },
+      where: { id: b.learnerId, schoolId: b.schoolId, deletedAt: null },
       include: { vehicleClasses: { include: { vehicleClass: true } } },
     });
     if (!learner) throw new NotFoundException('Learner not found');

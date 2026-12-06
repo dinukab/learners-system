@@ -16,6 +16,7 @@ export interface Me {
   school: {
     id: string;
     name: string;
+    phone: string | null;
     timezone: string;
     currency: string;
     lessonMinutes: number;

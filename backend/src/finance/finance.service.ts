@@ -83,7 +83,7 @@ export class FinanceService {
   async account(learnerId: string, { internal = true } = {}) {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { id: learnerId, schoolId: actor.schoolId },
+      where: { id: learnerId, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true, registrationNo: true, nameWithInitials: true, fullName: true },
     });
     if (!learner) throw new NotFoundException('Learner not found');
@@ -432,7 +432,7 @@ export class FinanceService {
       LEFT JOIN c ON c.learner_id = l.id
       LEFT JOIN p ON p.learner_id = l.id
       LEFT JOIN a ON a.learner_id = l.id
-      WHERE l.school_id = ${actor.schoolId}::uuid
+      WHERE l.school_id = ${actor.schoolId}::uuid AND l.deleted_at IS NULL
         AND COALESCE(c.total, 0) - COALESCE(p.total, 0) + COALESCE(a.total, 0) <> 0
       ORDER BY COALESCE(c.total, 0) - COALESCE(p.total, 0) + COALESCE(a.total, 0) DESC
       LIMIT 1000`;
@@ -492,14 +492,14 @@ export class FinanceService {
 
   private async assertLearner(learnerId: string) {
     const actor = this.auth.requireUser();
-    const found = await this.prisma.learner.count({ where: { id: learnerId, schoolId: actor.schoolId } });
+    const found = await this.prisma.learner.count({ where: { id: learnerId, schoolId: actor.schoolId, deletedAt: null } });
     if (!found) throw new NotFoundException('Learner not found');
   }
 
   private async portalLearnerId(): Promise<string> {
     const actor = this.auth.requireUser();
     const learner = await this.prisma.learner.findFirst({
-      where: { userId: actor.id, schoolId: actor.schoolId },
+      where: { userId: actor.id, schoolId: actor.schoolId, deletedAt: null },
       select: { id: true },
     });
     if (!learner) throw new NotFoundException('No learner record is linked to your account');

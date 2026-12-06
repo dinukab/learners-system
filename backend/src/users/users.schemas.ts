@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { paginationSchema } from '../common/pagination';
+import { newPasswordSchema } from '../auth/auth.schemas';
 
 const name = z.string().trim().min(1).max(80);
 const phone = z
@@ -13,8 +14,15 @@ export const inviteUserSchema = z.object({
   lastName: name,
   phone: phone.optional(),
   roles: z.array(z.string().min(1).max(50)).min(1, 'Choose at least one role').max(10),
+  /**
+   * Set: the account is created ready to use with this password (no email sent).
+   * Left out: an invitation email lets them choose their own.
+   */
+  password: newPasswordSchema.optional(),
 });
 export type InviteUser = z.infer<typeof inviteUserSchema>;
+
+export const setPasswordSchema = z.object({ password: newPasswordSchema });
 
 export const updateUserSchema = z
   .object({

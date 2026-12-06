@@ -1,19 +1,10 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Param,
-  Patch,
-  Post,
-  Put,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { RequirePermission } from '../rbac/require-permission.decorator';
 import { UsersService } from './users.service';
 import {
   inviteUserSchema,
+  setPasswordSchema,
   listUsersSchema,
   setRolesSchema,
   updateUserSchema,
@@ -90,6 +81,24 @@ export class UsersController {
   @RequirePermission('user.manage')
   resendInvitation(@Param('id', { schema: uuid }) id: string) {
     return this.users.resendInvitation(id);
+  }
+
+  /** An admin sets the person's password (no email needed). */
+  @Post(':id/password')
+  @HttpCode(200)
+  @RequirePermission('user.manage')
+  setPassword(
+    @Param('id', { schema: uuid }) id: string,
+    @Body({ schema: setPasswordSchema }) body: { password: string },
+  ) {
+    return this.users.setPassword(id, body.password);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission('user.manage')
+  async remove(@Param('id', { schema: uuid }) id: string) {
+    await this.users.remove(id);
   }
 
   @Get(':id/sessions')

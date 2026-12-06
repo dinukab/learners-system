@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuthenticationContext, SessionService } from '@nestjs/authentication';
+import { AuthenticationContext, PasswordHasher, SessionService } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { InvitationsService } from '../auth/invitations.service';
@@ -44,12 +44,14 @@ export class UsersService {
     private readonly invitations: InvitationsService,
     private readonly sessions: SessionService,
     private readonly auth: AuthenticationContext,
+    private readonly hasher: PasswordHasher,
   ) {}
 
   async list(query: ListUsers) {
     const actor = this.auth.requireUser();
     const where: Prisma.UserWhereInput = {
       schoolId: actor.schoolId,
+      deletedAt: null,
       ...(query.status ? { status: query.status } : {}),
       ...(query.role ? { roles: { some: { role: { key: query.role } } } } : {}),
       ...(query.kind === 'staff'
@@ -83,7 +85,7 @@ export class UsersService {
         ? [{ firstName: query.order }, { lastName: query.order }]
         : [{ [query.sort]: { sort: query.order, nulls: 'last' } }];
 
-    const [rows, total] = await this.prisma.$transaction([
+    const [rows, total] = await Promise.all([
       this.prisma.user.findMany({ where, orderBy, ...skipTake(query), include: userInclude }),
       this.prisma.user.count({ where }),
     ]);
@@ -101,6 +103,37 @@ export class UsersService {
     const roles = await this.resolveRoles(input.roles, actor);
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new ConflictException('A user with this email already exists');
+
+    // The admin chose the password: the account is ready to use, nothing is emailed.
+    if (input.password) {
+      const passwordHash = await this.hasher.hash(input.password);
+      const created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            schoolId: actor.schoolId,
+            email,
+            passwordHash,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            phone: input.phone ?? null,
+            status: 'ACTIVE',
+            createdById: actor.id,
+            roles: { create: roles.map((r) => ({ roleId: r.id, assignedById: actor.id })) },
+          },
+        });
+        await this.audit.record(
+          {
+            action: 'user.created',
+            entityType: 'user',
+            entityId: user.id,
+            after: { email, firstName: input.firstName, lastName: input.lastName, roles: input.roles, passwordSetBy: 'admin' },
+          },
+          tx,
+        );
+        return user;
+      });
+      return toUserDto(await this.findInSchool(created.id));
+    }
 
     const { user, token } = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -157,7 +190,7 @@ export class UsersService {
   async update(id: string, input: UpdateUser) {
     const actor = this.auth.requireUser();
     const user = await this.findInSchool(id);
-    this.assertCanManage(actor, user);
+    await this.assertCanManage(actor, user);
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.user.update({
         where: { id },
@@ -186,7 +219,7 @@ export class UsersService {
       throw new ForbiddenException('You cannot change your own roles');
     }
     const user = await this.findInSchool(id);
-    this.assertCanManage(actor, user);
+    await this.assertCanManage(actor, user);
     const roles = await this.resolveRoles(roleKeys, actor);
     const before = user.roles.map((r) => r.role.key).sort();
 
@@ -216,7 +249,7 @@ export class UsersService {
       throw new ForbiddenException('You cannot change the status of your own account');
     }
     const user = await this.findInSchool(id);
-    this.assertCanManage(actor, user);
+    await this.assertCanManage(actor, user);
 
     const next: UserStatus =
       action === 'activate' ? 'ACTIVE' : action === 'suspend' ? 'SUSPENDED' : 'DEACTIVATED';
@@ -258,11 +291,86 @@ export class UsersService {
     return toUserDto(await this.findInSchool(id));
   }
 
+  /**
+   * An admin sets a new password (e.g. the person forgot theirs and has no
+   * email access). Signs them out everywhere; an invited user becomes active.
+   */
+  async setPassword(id: string, password: string) {
+    const actor = this.auth.requireUser();
+    if (id === actor.id) {
+      throw new ForbiddenException('Change your own password under My account');
+    }
+    const user = await this.findInSchool(id);
+    await this.assertCanManage(actor, user);
+    if (user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+      throw new BadRequestException('Activate this account before setting a password');
+    }
+    const passwordHash = await this.hasher.hash(password);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { passwordHash, status: 'ACTIVE' } });
+      await tx.invitation.updateMany({
+        where: { userId: id, acceptedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.audit.record({ action: 'user.password_set_by_admin', entityType: 'user', entityId: id }, tx);
+    });
+    await this.sessions.revokeAll(id);
+    return toUserDto(await this.findInSchool(id));
+  }
+
+  /**
+   * Deletes a staff member. The row stays so past records (receipts, lessons,
+   * audit log) keep their name, but they disappear from lists, can't sign in,
+   * lose their roles, and their email is freed for someone else.
+   */
+  async remove(id: string) {
+    const actor = this.auth.requireUser();
+    if (id === actor.id) throw new ForbiddenException('You cannot delete your own account');
+    const user = await this.findInSchool(id);
+    await this.assertCanManage(actor, user);
+    if (user.roles.some((r) => r.role.key === ROLE_KEYS.LEARNER)) {
+      throw new BadRequestException('Learner accounts are managed from the learner’s page');
+    }
+    const instructor = await this.prisma.instructor.findUnique({ where: { userId: id }, select: { id: true } });
+    if (instructor) {
+      const upcoming = await this.prisma.booking.count({
+        where: { instructorId: instructor.id, status: { in: ['CONFIRMED', 'REQUESTED'] }, startAt: { gte: new Date() } },
+      });
+      if (upcoming > 0) {
+        throw new ConflictException(
+          `This instructor has ${upcoming} upcoming ${upcoming === 1 ? 'lesson' : 'lessons'}. Move or cancel ${upcoming === 1 ? 'it' : 'them'} first.`,
+        );
+      }
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: { deletedAt: new Date(), status: 'DEACTIVATED', email: null, passwordHash: null },
+      });
+      await tx.userRole.deleteMany({ where: { userId: id } });
+      await tx.invitation.updateMany({
+        where: { userId: id, acceptedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (instructor) await tx.instructor.update({ where: { id: instructor.id }, data: { isActive: false, deletedAt: new Date() } });
+      await this.audit.record(
+        {
+          action: 'user.deleted',
+          entityType: 'user',
+          entityId: id,
+          before: { email: user.email, firstName: user.firstName, lastName: user.lastName, roles: user.roles.map((r) => r.role.key) },
+        },
+        tx,
+      );
+    });
+    await this.sessions.revokeAll(id);
+  }
+
   /** FR-USER-06: signs the user out on every device. */
   async revokeSessions(id: string) {
     const actor = this.auth.requireUser();
     const user = await this.findInSchool(id);
-    this.assertCanManage(actor, user);
+    await this.assertCanManage(actor, user);
     await this.sessions.revokeAll(id);
     await this.audit.record({ action: 'user.sessions_revoked', entityType: 'user', entityId: id });
   }
@@ -284,18 +392,32 @@ export class UsersService {
     const actor = this.auth.requireUser();
     // Scoped by school: another school's user is simply "not found".
     const user = await this.prisma.user.findFirst({
-      where: { id, schoolId: actor.schoolId },
+      where: { id, schoolId: actor.schoolId, deletedAt: null },
       include: userInclude,
     });
     if (!user) throw new NotFoundException('User not found');
     return user;
   }
 
-  /** Only a Super Admin may manage a Super Admin account. */
-  private assertCanManage(actor: AuthUser, target: UserRow) {
-    const targetIsSuper = target.roles.some((r) => r.role.key === ROLE_KEYS.SUPER_ADMIN);
-    if (targetIsSuper && !actor.isSuperAdmin) {
+  /**
+   * Only a Super Admin may manage a Super Admin account, and nobody may manage
+   * an account that holds permissions they don't have themselves (otherwise a
+   * staff manager could reset an owner's password and sign in as them).
+   */
+  private async assertCanManage(actor: AuthUser, target: UserRow) {
+    if (actor.isSuperAdmin) return;
+    if (target.roles.some((r) => r.role.key === ROLE_KEYS.SUPER_ADMIN)) {
       throw new ForbiddenException('Only a Super Admin can change a Super Admin account');
+    }
+    const held = await this.prisma.rolePermission.findMany({
+      where: { role: { users: { some: { userId: target.id } } } },
+      select: { permission: { select: { key: true } } },
+    });
+    const beyond = held.some(
+      (p) => !actor.permissions.includes(p.permission.key as AuthUser['permissions'][number]),
+    );
+    if (beyond) {
+      throw new ForbiddenException('You cannot change an account that has more permissions than you have');
     }
   }
 
