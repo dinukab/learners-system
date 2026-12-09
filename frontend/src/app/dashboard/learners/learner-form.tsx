@@ -159,6 +159,8 @@ export function LearnerForm({
   });
   const { register, formState, setValue, control } = form;
   const errors = formState.errors;
+  // Read during render so react-hook-form tracks it (its formState is a subscription proxy).
+  const dirtyFields = formState.dirtyFields;
 
   const nic = useWatch({ control, name: "nic" });
   const dateOfBirth = useWatch({ control, name: "dateOfBirth" });
@@ -188,7 +190,7 @@ export function LearnerForm({
       }
       return api<Learner>(`/learners/${learner.id}`, {
         method: "PATCH",
-        body: toUpdateBody(values, formState.dirtyFields, hidden),
+        body: toUpdateBody(values, dirtyFields, hidden),
       });
     },
     onSuccess: (saved) => {
@@ -213,7 +215,7 @@ export function LearnerForm({
   return (
     <form
       onSubmit={form.handleSubmit((values) => {
-        if (editing && Object.keys(formState.dirtyFields).length === 0) {
+        if (editing && Object.keys(dirtyFields).length === 0) {
           onSaved(learner);
           return;
         }
