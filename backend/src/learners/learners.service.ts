@@ -100,6 +100,14 @@ export class LearnersService {
     if (query.status) and.push({ status: query.status });
     if (query.year) and.push({ registrationYear: query.year });
     if (query.district) and.push({ district: query.district });
+    if (query.registeredFrom || query.registeredTo) {
+      and.push({
+        registeredOn: {
+          ...(query.registeredFrom ? { gte: new Date(query.registeredFrom) } : {}),
+          ...(query.registeredTo ? { lte: new Date(query.registeredTo) } : {}),
+        },
+      });
+    }
     if (query.vehicleClass) {
       and.push({ vehicleClasses: { some: { vehicleClass: { code: query.vehicleClass } } } });
     }

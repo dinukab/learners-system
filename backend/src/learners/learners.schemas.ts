@@ -98,9 +98,15 @@ export const listLearnersSchema = paginationSchema.extend({
   vehicleClass: z.string().trim().toUpperCase().max(5).optional(),
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   district: z.enum(DISTRICTS).optional(),
+  /** Registration date range, inclusive (YYYY-MM-DD). */
+  registeredFrom: isoDate.optional(),
+  registeredTo: isoDate.optional(),
   sort: z.enum(['registrationNo', 'name', 'createdAt']).default('registrationNo'),
   order: z.enum(['asc', 'desc']).default('desc'),
-});
+}).refine(
+  (v) => !v.registeredFrom || !v.registeredTo || v.registeredFrom <= v.registeredTo,
+  { path: ['registeredTo'], message: 'The end date must be on or after the start date' },
+);
 export type ListLearners = z.infer<typeof listLearnersSchema>;
 
 export const duplicateCheckSchema = z.object({

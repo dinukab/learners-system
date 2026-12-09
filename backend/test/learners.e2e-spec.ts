@@ -164,4 +164,19 @@ describe.skipIf(!hasTestDb)('Phase 2: learner registration (e2e)', () => {
       expect(res.body.items.some((l: { id: string }) => l.id === created.body.id)).toBe(true);
     }
   });
+  it('filters by registration date range', async () => {
+    const created = await api().post('/api/v1/learners').set('Cookie', reception)
+      .send(form({ registeredOn: '2026-02-10' })).expect(201);
+    const found = async (q: Record<string, string>) => {
+      const res = await api().get('/api/v1/learners').query({ search: run, pageSize: 100, ...q })
+        .set('Cookie', reception).expect(200);
+      return res.body.items.some((l: { id: string }) => l.id === created.body.id);
+    };
+    expect(await found({ registeredFrom: '2026-02-10', registeredTo: '2026-02-10' })).toBe(true);
+    expect(await found({ registeredFrom: '2026-02-01' })).toBe(true);
+    expect(await found({ registeredTo: '2026-02-09' })).toBe(false);
+    expect(await found({ registeredFrom: '2026-02-11' })).toBe(false);
+    await api().get('/api/v1/learners').query({ registeredFrom: '2026-03-01', registeredTo: '2026-02-01' })
+      .set('Cookie', reception).expect(400);
+  });
 });

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search, UserPlus } from "lucide-react";
+import { Search, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,6 +37,8 @@ function LearnerList() {
   const [status, setStatus] = useState("");
   const [vehicleClass, setVehicleClass] = useState("");
   const [district, setDistrict] = useState("");
+  const [registeredFrom, setRegisteredFrom] = useState("");
+  const [registeredTo, setRegisteredTo] = useState("");
   const [page, setPage] = useState(1);
   const filter = (set: (v: string) => void) => (value: string) => {
     set(value);
@@ -44,10 +46,10 @@ function LearnerList() {
   };
 
   const learners = useQuery({
-    queryKey: ["learners", { search, status, vehicleClass, district, page }],
+    queryKey: ["learners", { search, status, vehicleClass, district, registeredFrom, registeredTo, page }],
     queryFn: ({ signal }) =>
       api<Paginated<Learner>>(
-        `/learners${qs({ search, status, vehicleClass, district, page, pageSize: 20 })}`,
+        `/learners${qs({ search, status, vehicleClass, district, registeredFrom, registeredTo, page, pageSize: 20 })}`,
         { signal },
       ),
     placeholderData: keepPreviousData,
@@ -103,6 +105,40 @@ function LearnerList() {
             </option>
           ))}
         </select>
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <span>Registered</span>
+          <Input
+            type="date"
+            aria-label="Registered from"
+            className="h-8 w-auto"
+            value={registeredFrom}
+            max={registeredTo || undefined}
+            onChange={(e) => filter(setRegisteredFrom)(e.target.value)}
+          />
+          <span>to</span>
+          <Input
+            type="date"
+            aria-label="Registered to"
+            className="h-8 w-auto"
+            value={registeredTo}
+            min={registeredFrom || undefined}
+            onChange={(e) => filter(setRegisteredTo)(e.target.value)}
+          />
+          {registeredFrom || registeredTo ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear date filter"
+              onClick={() => {
+                setRegisteredFrom("");
+                setRegisteredTo("");
+                setPage(1);
+              }}
+            >
+              <X />
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {learners.isError ? (
@@ -149,7 +185,7 @@ function LearnerList() {
               {learners.data && learners.data.items.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                    {search || status || vehicleClass || district ? "No learners match these filters." : "No learners registered yet."}
+                    {search || status || vehicleClass || district || registeredFrom || registeredTo ? "No learners match these filters." : "No learners registered yet."}
                   </TableCell>
                 </TableRow>
               ) : null}
